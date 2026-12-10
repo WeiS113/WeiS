@@ -16,6 +16,9 @@ type Profile = { horizonYears: number; maxDrawdown: number; monthlyExpense: numb
 type Assumptions = { bear: number; base: number; bull: number; inflation: number; fee: number };
 type WealthData = { assets: Asset[]; transactions: Tx[]; goals: Goal[]; targets: Record<AssetClass, number>; profile: Profile; assumptions: Assumptions; snapshots: Snapshot[]; updatedAt: string };
 type Tab = "overview" | "allocation" | "compound" | "goals" | "transactions" | "risk";
+type FundHolding = { quantity?: number | string; cost?: number | string };
+type FundPortfolio = { codes?: string[]; names?: Record<string, string>; holdings?: Record<string, FundHolding> };
+type FundCatalogItem = { code: string; name: string; type: string };
 
 const STORAGE_KEY = "weis-wealth-manager-v1";
 const categories: { key: AssetClass; label: string; color: string; shock: number }[] = [
@@ -36,7 +39,7 @@ const defaultData: WealthData = {
 };
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = () => typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
-const number = (v: string | number) => Number.isFinite(Number(v)) ? Number(v) : 0;
+const number = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
 const money = (v: number) => "¥" + (Number.isFinite(v) ? v : 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 const pct = (v: number | null, digits = 1) => v == null || !Number.isFinite(v) ? "—" : (v > 0 ? "+" : "") + v.toFixed(digits) + "%";
 const cx = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100";
@@ -44,18 +47,76 @@ const btn = "inline-flex items-center justify-center rounded-xl px-4 py-2.5 text
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
 const kindLabels: Record<TxKind, string> = { opening: "期初资产基准", contribution: "资金转入", withdrawal: "资金取出", buy: "买入", sell: "卖出", dividend: "分红", interest: "利息", fee: "手续费", tax: "税费" };
 
-function normalizeData(raw: any): WealthData {
-  const p = raw && typeof raw === "object" ? raw : {};
-  const assets = Array.isArray(p.assets) ? p.assets.filter((a: any) => a && typeof a.name === "string" && categories.some(c => c.key === a.category)).map((a: any) => ({ id: String(a.id || uid()), name: String(a.name), code: String(a.code || ""), category: a.category as AssetClass, value: Math.max(0, number(a.value)), cost: Math.max(0, number(a.cost)), updatedAt: String(a.updatedAt || today()), note: String(a.note || "") })) : [];
-  const transactions = Array.isArray(p.transactions) ? p.transactions.filter((t: any) => t && kindLabels[t.kind as TxKind]).map((t: any) => ({ id: String(t.id || uid()), date: String(t.date || today()), kind: t.kind as TxKind, assetId: String(t.assetId || ""), amount: Math.max(0, number(t.amount)), costRemoved: Math.max(0, number(t.costRemoved)), realizedPnl: number(t.realizedPnl), note: String(t.note || "") })) : [];
-  const goals = Array.isArray(p.goals) ? p.goals.map((g: any) => ({ id: String(g.id || uid()), name: String(g.name || "财务目标"), targetAmount: Math.max(0, number(g.targetAmount)), targetDate: String(g.targetDate || today()), currentAmount: Math.max(0, number(g.currentAmount)), monthlyContribution: Math.max(0, number(g.monthlyContribution)), annualReturn: number(g.annualReturn ?? 4) })) : [];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isTxKind(value: unknown): value is TxKind {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(kindLabels, value);
+}
+function normalizeData(raw: unknown): WealthData {
+  const p = isRecord(raw) ? raw : {};
+  const assetRows = Array.isArray(p.assets) ? p.assets : [];
+  const assets: Asset[] = assetRows
+    .filter((a: unknown): a is Record<string, unknown> => isRecord(a) && typeof a.name === "string" && categories.some(c => c.key === a.category))
+    .map(a => ({
+      id: String(a.id || uid()), name: String(a.name), code: String(a.code || ""),
+      category: a.category as AssetClass, value: Math.max(0, number(a.value)), cost: Math.max(0, number(a.cost)),
+      updatedAt: String(a.updatedAt || today()), note: String(a.note || "")
+    }));
+  const transactionRows = Array.isArray(p.transactions) ? p.transactions : [];
+  const transactions: Tx[] = transactionRows
+    .filter((t: unknown): t is Record<string, unknown> => isRecord(t) && isTxKind(t.kind))
+    .map(t => ({
+      id: String(t.id || uid()), date: String(t.date || today()), kind: t.kind as TxKind,
+      assetId: String(t.assetId || ""), amount: Math.max(0, number(t.amount)),
+      costRemoved: Math.max(0, number(t.costRemoved)), realizedPnl: number(t.realizedPnl), note: String(t.note || "")
+    }));
+  const goalRows = Array.isArray(p.goals) ? p.goals : [];
+  const goals: Goal[] = goalRows
+    .filter((g: unknown): g is Record<string, unknown> => isRecord(g))
+    .map(g => ({
+      id: String(g.id || uid()), name: String(g.name || "财务目标"),
+      targetAmount: Math.max(0, number(g.targetAmount)), targetDate: typeof g.targetDate === "string" ? g.targetDate : today(),
+      currentAmount: Math.max(0, number(g.currentAmount)), monthlyContribution: Math.max(0, number(g.monthlyContribution)),
+      annualReturn: number(g.annualReturn ?? 4)
+    }));
+  const targetRaw = isRecord(p.targets) ? p.targets : {};
+  const profileRaw = isRecord(p.profile) ? p.profile : {};
+  const assumptionsRaw = isRecord(p.assumptions) ? p.assumptions : {};
+  const snapshotRows = Array.isArray(p.snapshots) ? p.snapshots : [];
+  const snapshots: Snapshot[] = snapshotRows
+    .filter((s: unknown): s is Record<string, unknown> => isRecord(s) && typeof s.date === "string" && Number.isFinite(Number(s.value)))
+    .map(s => ({ date: String(s.date), value: Math.max(0, number(s.value)) }))
+    .slice(-365);
   return {
     assets, transactions, goals,
-    targets: { ...zeroTargets, ...(p.targets || {}) },
-    profile: { ...defaultData.profile, ...(p.profile || {}) },
-    assumptions: { ...defaultData.assumptions, ...(p.assumptions || {}) },
-    snapshots: Array.isArray(p.snapshots) ? p.snapshots.filter((s: any) => s && typeof s.date === "string" && Number.isFinite(Number(s.value))).slice(-365) : [],
-    updatedAt: typeof p.updatedAt === "string" ? p.updatedAt : new Date(0).toISOString(),
+    targets: {
+      cash: Math.min(100, Math.max(0, number(targetRaw.cash))),
+      bond: Math.min(100, Math.max(0, number(targetRaw.bond))),
+      domesticEquity: Math.min(100, Math.max(0, number(targetRaw.domesticEquity))),
+      globalEquity: Math.min(100, Math.max(0, number(targetRaw.globalEquity))),
+      gold: Math.min(100, Math.max(0, number(targetRaw.gold))),
+      realEstate: Math.min(100, Math.max(0, number(targetRaw.realEstate))),
+      other: Math.min(100, Math.max(0, number(targetRaw.other)))
+    },
+    profile: {
+      horizonYears: Math.max(1, number(profileRaw.horizonYears) || defaultData.profile.horizonYears),
+      maxDrawdown: Math.min(90, Math.max(1, number(profileRaw.maxDrawdown) || defaultData.profile.maxDrawdown)),
+      monthlyExpense: Math.max(0, number(profileRaw.monthlyExpense)),
+      emergencyMonths: Math.min(36, Math.max(1, number(profileRaw.emergencyMonths) || defaultData.profile.emergencyMonths)),
+      monthlyContribution: Math.max(0, number(profileRaw.monthlyContribution)),
+      liabilities: Math.max(0, number(profileRaw.liabilities)),
+      rebalanceBand: Math.min(30, Math.max(1, number(profileRaw.rebalanceBand) || defaultData.profile.rebalanceBand))
+    },
+    assumptions: {
+      bear: Math.max(-100, number(assumptionsRaw.bear ?? defaultData.assumptions.bear)),
+      base: Math.max(-100, number(assumptionsRaw.base ?? defaultData.assumptions.base)),
+      bull: Math.max(-100, number(assumptionsRaw.bull ?? defaultData.assumptions.bull)),
+      inflation: Math.max(-99, number(assumptionsRaw.inflation ?? defaultData.assumptions.inflation)),
+      fee: Math.min(100, Math.max(0, number(assumptionsRaw.fee ?? defaultData.assumptions.fee)))
+    },
+    snapshots,
+    updatedAt: typeof p.updatedAt === "string" ? p.updatedAt : new Date(0).toISOString()
   };
 }
 function readLocal(): WealthData {
@@ -74,6 +135,7 @@ function Bar({ value, color }: { value: number; color: string }) {
 export default function WealthManager() {
   const [data, setData] = useState<WealthData>(normalizeData(null));
   const [ready, setReady] = useState(false);
+  const [nowTimestamp, setNowTimestamp] = useState<number | null>(null);
   const [cloudNote, setCloudNote] = useState("正在加载资产数据…");
   const [tab, setTab] = useState<Tab>("overview");
   const [assetName, setAssetName] = useState("");
@@ -102,6 +164,8 @@ export default function WealthManager() {
   const [compoundYears, setCompoundYears] = useState("20");
   const [compoundMonthly, setCompoundMonthly] = useState("2000");
   const [message, setMessage] = useState("");
+
+  useEffect(() => { setNowTimestamp(Date.now()); }, []);
 
   useEffect(() => {
     let alive = true;
@@ -180,7 +244,7 @@ export default function WealthManager() {
   const maxAssetWeight = maxAsset && totalAssets > 0 ? maxAsset.value / totalAssets * 100 : 0;
   const dd = maxDrawdown(data.snapshots);
   const stressLoss = actualByClass.reduce((sum, c) => sum + c.value * c.shock / 100, 0);
-  const staleAssets = data.assets.filter(a => a.updatedAt && (Date.now() - new Date(a.updatedAt).getTime()) / 86400000 > 30);
+  const staleAssets = nowTimestamp == null ? [] : data.assets.filter(a => a.updatedAt && (nowTimestamp - new Date(a.updatedAt).getTime()) / 86400000 > 30);
   const recentTx = [...data.transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
 
   function update(mutator: (prev: WealthData) => WealthData) {
@@ -219,48 +283,62 @@ export default function WealthManager() {
     try {
       const readJson = (key: string) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
       const backup = readJson("weis-finance-portfolio-backup-v1") || {};
-      const localMeta = readJson("weis-finance-portfolio-v2") || backup;
-      const localHoldings = readJson("weis-finance-holdings") || backup.holdings || {};
-      const remoteMeta: any = {};
+      const localMetaRaw = readJson("weis-finance-portfolio-v2");
+      const localMeta = isRecord(localMetaRaw) ? localMetaRaw : backup;
+      const localHoldingsRaw = readJson("weis-finance-holdings") || backup.holdings;
+      const localHoldings: Record<string, FundHolding> = isRecord(localHoldingsRaw) ? localHoldingsRaw as Record<string, FundHolding> : {};
+      let remoteMeta: FundPortfolio = {};
       try {
         const { data: auth } = await supabase.auth.getUser();
         if (auth.user) {
           const { data: row, error } = await supabase.from("finance_portfolios").select("codes,names,holdings").eq("user_id", auth.user.id).maybeSingle();
-          if (!error && row) Object.assign(remoteMeta, row);
+          if (!error && isRecord(row)) {
+            remoteMeta = {
+              codes: Array.isArray(row.codes) ? row.codes.filter((code: unknown): code is string => typeof code === "string") : [],
+              names: isRecord(row.names) ? row.names as Record<string, string> : {},
+              holdings: isRecord(row.holdings) ? row.holdings as Record<string, FundHolding> : {}
+            };
+          }
         }
       } catch { /* Local portfolio remains a valid import source when cloud is unavailable. */ }
-      const remoteHoldings = remoteMeta.holdings && typeof remoteMeta.holdings === "object" ? remoteMeta.holdings : {};
-      const holdings = { ...remoteHoldings, ...localHoldings };
-      const codes = [...new Set([...(Array.isArray(remoteMeta.codes) ? remoteMeta.codes : []), ...(Array.isArray(localMeta.codes) ? localMeta.codes : []), ...Object.keys(holdings)])].filter((code): code is string => typeof code === "string" && /^\d{6}$/.test(code));
-      const names = { ...(remoteMeta.names || {}), ...(localMeta.names || {}) } as Record<string, string>;
+      const remoteHoldings = remoteMeta.holdings || {};
+      const holdings: Record<string, FundHolding> = { ...remoteHoldings, ...localHoldings };
+      const localCodes = Array.isArray(localMeta.codes) ? localMeta.codes.filter((code: unknown): code is string => typeof code === "string") : [];
+      const codeCandidates = [...(remoteMeta.codes || []), ...localCodes, ...Object.keys(holdings)];
+      const codes = [...new Set(codeCandidates)].filter(code => /^\d{6}$/.test(code));
+      const names: Record<string, string> = {};
+      for (const [code, name] of Object.entries({ ...(remoteMeta.names || {}), ...(isRecord(localMeta.names) ? localMeta.names : {}) })) if (typeof name === "string") names[code] = name;
       const active = codes.filter(code => Number(holdings[code]?.quantity) > 0);
       if (!active.length) { setFundImportNote("没有发现已填写持有份额的基金。请先到原来的「我的持仓」页面维护份额。"); return; }
       const [catalogResponse, ...quoteResponses] = await Promise.all([
         fetch("/api/finance/catalog", { cache: "no-store" }),
         ...active.map(code => fetch("/api/finance/quote?kind=fund&code=" + code, { cache: "no-store" }))
       ]);
-      const catalogBody = catalogResponse.ok ? await catalogResponse.json().catch(() => null) : null;
-      const catalog = Array.isArray(catalogBody?.funds) ? catalogBody.funds : [];
-      const quotes = await Promise.all(quoteResponses.map(async response => response.ok ? response.json().catch(() => null) : null));
+      const catalogBody: unknown = catalogResponse.ok ? await catalogResponse.json().catch(() => null) : null;
+      const catalogRows = isRecord(catalogBody) && Array.isArray(catalogBody.funds) ? catalogBody.funds : [];
+      const catalog: FundCatalogItem[] = catalogRows.filter((item: unknown): item is FundCatalogItem => isRecord(item) && typeof item.code === "string" && typeof item.name === "string" && typeof item.type === "string");
+      const quotes: unknown[] = await Promise.all(quoteResponses.map(async response => response.ok ? response.json().catch(() => null) : null));
       const imported: Asset[] = [];
       let skipped = 0;
       active.forEach((code, index) => {
         const holding = holdings[code] || {};
         const quantity = Number(holding.quantity);
         const unitCost = Number(holding.cost);
-        const quote = quotes[index];
-        const price = Number(quote?.price);
+        const quoteValue = quotes[index];
+        const quote = isRecord(quoteValue) ? quoteValue : {};
+        const price = Number(quote.price);
         if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quantity) || quantity <= 0) { skipped++; return; }
-        const fund = catalog.find((item: any) => item.code === code);
-        const name = names[code] || quote.name || fund?.name || code;
+        const fund = catalog.find(item => item.code === code);
+        const quoteName = typeof quote.name === "string" ? quote.name : "";
+        const name = names[code] || quoteName || fund?.name || code;
         const value = price * quantity;
         const costKnown = Number.isFinite(unitCost) && unitCost > 0;
         const cost = costKnown ? unitCost * quantity : value;
         const note = [
           "由原「我的持仓」导入",
           "持有份额 " + quantity,
-          "净值日期 " + String(quote.time || "未知"),
-          String(quote.source || "基金净值接口"),
+          "净值日期 " + String(typeof quote.time === "string" ? quote.time : "未知"),
+          String(typeof quote.source === "string" ? quote.source : "基金净值接口"),
           costKnown ? "" : "原单位成本缺失，暂以导入时市值建立成本基准"
         ].filter(Boolean).join("；");
         imported.push({
@@ -485,7 +563,7 @@ export default function WealthManager() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs text-slate-500">目标名称<input className={cx + " mt-1"} value={goalName} onChange={e => setGoalName(e.target.value)} placeholder="例如：购房首付"/></label><label className="text-xs text-slate-500">目标金额（元）<input className={cx + " mt-1"} type="number" min="1" value={goalTarget} onChange={e => setGoalTarget(e.target.value)}/></label><label className="text-xs text-slate-500">目标日期<input className={cx + " mt-1"} type="date" value={goalDate} onChange={e => setGoalDate(e.target.value)}/></label><label className="text-xs text-slate-500">当前已储备（元）<input className={cx + " mt-1"} type="number" min="0" value={goalCurrent} onChange={e => setGoalCurrent(e.target.value)}/></label><label className="text-xs text-slate-500">每月计划投入（元）<input className={cx + " mt-1"} type="number" min="0" value={goalMonthly} onChange={e => setGoalMonthly(e.target.value)}/></label></div>
             <div className="mt-3 flex flex-wrap items-end gap-3"><label className="w-40 text-xs text-slate-500">年化收益假设（%）<input className={cx + " mt-1"} type="number" value={goalReturn} onChange={e => setGoalReturn(e.target.value)}/></label><button onClick={() => { if (!goalName.trim() || number(goalTarget) <= 0 || !goalDate) { setMessage("请填写目标名称、金额和日期。"); return; } const g: Goal = { id: uid(), name: goalName.trim(), targetAmount: number(goalTarget), targetDate: goalDate, currentAmount: number(goalCurrent), monthlyContribution: number(goalMonthly), annualReturn: number(goalReturn) }; update(p => ({ ...p, goals: [...p.goals, g] })); setGoalName(""); setGoalTarget(""); setGoalDate(""); setMessage("财务目标已创建。"); }} className={btn + " bg-indigo-600 text-white"}>添加目标</button></div>
           </section>
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">{data.goals.map(g => { const yrs = Math.max(0, (new Date(g.targetDate + "T00:00:00").getTime() - Date.now()) / 31557600000); const projection = futureValue(g.currentAmount, g.monthlyContribution, g.annualReturn, yrs, data.assumptions.fee, data.assumptions.inflation); const needed = yrs > 0 ? requiredMonthly(g.targetAmount, g.currentAmount, g.annualReturn, yrs, data.assumptions.fee) : Math.max(0, g.targetAmount - g.currentAmount); const progress = g.targetAmount > 0 ? Math.min(100, g.currentAmount / g.targetAmount * 100) : 0; return <section key={g.id} className={panel}><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">{g.name}</h3><p className="mt-1 text-xs text-slate-400">目标日期 {g.targetDate} · 剩余 {yrs.toFixed(1)} 年</p></div><button onClick={() => update(p => ({ ...p, goals: p.goals.filter(x => x.id !== g.id) }))} className="text-xs text-slate-400 hover:text-rose-600">删除</button></div><div className="mt-4 flex items-end justify-between"><div><p className="text-xs text-slate-400">当前储备</p><p className="mt-1 text-xl font-semibold">{money(g.currentAmount)}</p></div><div className="text-right"><p className="text-xs text-slate-400">目标金额</p><p className="mt-1 text-xl font-semibold">{money(g.targetAmount)}</p></div></div><div className="mt-3"><Bar value={progress} color="#4f46e5"/><p className="mt-1 text-right text-[10px] text-slate-400">{progress.toFixed(1)}% 已完成</p></div><div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3"><div><p className="text-[10px] text-slate-400">按计划投入的预测终值</p><p className="mt-1 font-semibold">{money(projection.fv)}</p></div><div><p className="text-[10px] text-slate-400">达到目标所需月投入</p><p className="mt-1 font-semibold text-indigo-700">{money(needed)}</p></div></div><p className="mt-3 text-[11px] text-slate-400">假设年化 {g.annualReturn}%；未达到目标时，可调整月投入或目标日期。收益假设不保证实现。</p></section>; })}</div>
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">{data.goals.map(g => { const yrs = Math.max(0, (new Date(g.targetDate + "T00:00:00").getTime() - (nowTimestamp ?? 0)) / 31557600000); const projection = futureValue(g.currentAmount, g.monthlyContribution, g.annualReturn, yrs, data.assumptions.fee, data.assumptions.inflation); const needed = yrs > 0 ? requiredMonthly(g.targetAmount, g.currentAmount, g.annualReturn, yrs, data.assumptions.fee) : Math.max(0, g.targetAmount - g.currentAmount); const progress = g.targetAmount > 0 ? Math.min(100, g.currentAmount / g.targetAmount * 100) : 0; return <section key={g.id} className={panel}><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">{g.name}</h3><p className="mt-1 text-xs text-slate-400">目标日期 {g.targetDate} · 剩余 {yrs.toFixed(1)} 年</p></div><button onClick={() => update(p => ({ ...p, goals: p.goals.filter(x => x.id !== g.id) }))} className="text-xs text-slate-400 hover:text-rose-600">删除</button></div><div className="mt-4 flex items-end justify-between"><div><p className="text-xs text-slate-400">当前储备</p><p className="mt-1 text-xl font-semibold">{money(g.currentAmount)}</p></div><div className="text-right"><p className="text-xs text-slate-400">目标金额</p><p className="mt-1 text-xl font-semibold">{money(g.targetAmount)}</p></div></div><div className="mt-3"><Bar value={progress} color="#4f46e5"/><p className="mt-1 text-right text-[10px] text-slate-400">{progress.toFixed(1)}% 已完成</p></div><div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3"><div><p className="text-[10px] text-slate-400">按计划投入的预测终值</p><p className="mt-1 font-semibold">{money(projection.fv)}</p></div><div><p className="text-[10px] text-slate-400">达到目标所需月投入</p><p className="mt-1 font-semibold text-indigo-700">{money(needed)}</p></div></div><p className="mt-3 text-[11px] text-slate-400">假设年化 {g.annualReturn}%；未达到目标时，可调整月投入或目标日期。收益假设不保证实现。</p></section>; })}</div>
           {data.goals.length === 0 && <p className="mt-4 rounded-xl bg-white p-8 text-center text-xs text-slate-400">还没有财务目标。建议从一个明确的金额和日期开始。</p>}
         </>}
 
