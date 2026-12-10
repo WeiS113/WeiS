@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { supabase } from "../lib/supabase";
+import { applyLedgerTransaction, futureValue, maxDrawdown, portfolioProfit, requiredMonthly, xirr } from "../lib/wealth-math.mjs";
 
 type AssetClass = "cash" | "bond" | "domesticEquity" | "globalEquity" | "gold" | "realEstate" | "other";
 type Asset = { id: string; name: string; code: string; category: AssetClass; value: number; cost: number; updatedAt: string; note: string };
-type TxKind = "contribution" | "withdrawal" | "buy" | "sell" | "dividend" | "interest" | "fee" | "tax";
+type TxKind = "opening" | "contribution" | "withdrawal" | "buy" | "sell" | "dividend" | "interest" | "fee" | "tax";
 type Tx = { id: string; date: string; kind: TxKind; assetId: string; amount: number; costRemoved: number; realizedPnl: number; note: string };
 type Goal = { id: string; name: string; targetAmount: number; targetDate: string; currentAmount: number; monthlyContribution: number; annualReturn: number };
 type Snapshot = { date: string; value: number };
@@ -41,7 +42,7 @@ const pct = (v: number | null, digits = 1) => v == null || !Number.isFinite(v) ?
 const cx = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100";
 const btn = "inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
-const kindLabels: Record<TxKind, string> = { contribution: "资金转入", withdrawal: "资金取出", buy: "买入", sell: "卖出", dividend: "分红", interest: "利息", fee: "手续费", tax: "税费" };
+const kindLabels: Record<TxKind, string> = { opening: "期初资产基准", contribution: "资金转入", withdrawal: "资金取出", buy: "买入", sell: "卖出", dividend: "分红", interest: "利息", fee: "手续费", tax: "税费" };
 
 function normalizeData(raw: any): WealthData {
   const p = raw && typeof raw === "object" ? raw : {};
@@ -59,48 +60,6 @@ function normalizeData(raw: any): WealthData {
 }
 function readLocal(): WealthData {
   try { return normalizeData(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")); } catch { return normalizeData(null); }
-}
-function futureValue(principal: number, monthly: number, annualReturn: number, years: number, fee: number, inflation: number) {
-  const n = Math.max(0, Math.round(years * 12));
-  const netAnnual = (1 + annualReturn / 100) * (1 - fee / 100) - 1;
-  const r = Math.pow(Math.max(0.000001, 1 + netAnnual), 1 / 12) - 1;
-  const factor = Math.pow(1 + r, n);
-  const contributions = principal + monthly * n;
-  const fv = principal * factor + (Math.abs(r) < 1e-10 ? monthly * n : monthly * (factor - 1) / r);
-  return { fv, real: fv / Math.pow(1 + Math.max(-99, inflation) / 100, years), contributions, earnings: fv - contributions, netAnnual: netAnnual * 100 };
-}
-function requiredMonthly(target: number, principal: number, annualReturn: number, years: number, fee: number) {
-  const n = Math.max(1, Math.round(years * 12));
-  const netAnnual = (1 + annualReturn / 100) * (1 - fee / 100) - 1;
-  const r = Math.pow(Math.max(0.000001, 1 + netAnnual), 1 / 12) - 1;
-  const factor = Math.pow(1 + r, n);
-  const remaining = target - principal * factor;
-  if (remaining <= 0) return 0;
-  return Math.abs(r) < 1e-10 ? remaining / n : remaining * r / (factor - 1);
-}
-function xirr(transactions: Tx[], terminalValue: number): number | null {
-  const flows = transactions.filter(t => t.kind === "contribution" || t.kind === "withdrawal").map(t => ({ date: t.date, amount: t.kind === "contribution" ? -t.amount : t.amount }));
-  if (!flows.some(f => f.amount < 0) || terminalValue <= 0) return null;
-  flows.push({ date: today(), amount: terminalValue });
-  const start = Math.min(...flows.map(f => new Date(f.date + "T00:00:00").getTime()));
-  const npv = (rate: number) => flows.reduce((sum, f) => sum + f.amount / Math.pow(1 + rate, Math.max(0, new Date(f.date + "T00:00:00").getTime() - start) / 86400000 / 365), 0);
-  let low = -0.9999, high = 10, fl = npv(low), fh = npv(high);
-  if (!Number.isFinite(fl) || !Number.isFinite(fh) || fl * fh > 0) return null;
-  for (let i = 0; i < 120; i++) { const mid = (low + high) / 2, fm = npv(mid); if (Math.abs(fm) < 0.000001) return mid * 100; if (fl * fm <= 0) { high = mid; fh = fm; } else { low = mid; fl = fm; } }
-  return ((low + high) / 2) * 100;
-}
-function maxDrawdown(snapshots: Snapshot[]) {
-  if (snapshots.length < 2) return null;
-  let peak = snapshots[0].value, worst = 0;
-  for (const s of snapshots) { peak = Math.max(peak, s.value); if (peak > 0) worst = Math.min(worst, (s.value / peak - 1) * 100); }
-  return worst;
-}
-function addCash(assets: Asset[], delta: number): Asset[] {
-  const copy = [...assets];
-  const idx = copy.findIndex(a => a.category === "cash" && a.name === "现金账户");
-  if (idx < 0) return [...copy, { id: uid(), name: "现金账户", code: "", category: "cash", value: delta, cost: 0, updatedAt: today(), note: "由交易流水自动维护" }];
-  copy[idx] = { ...copy[idx], value: copy[idx].value + delta, updatedAt: today() };
-  return copy;
 }
 function SectionTitle({ title, note, action }: { title: string; note?: string; action?: ReactNode }) {
   return <div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-bold text-slate-900">{title}</h2>{note && <p className="mt-1 text-xs leading-5 text-slate-500">{note}</p>}</div>{action}</div>;
@@ -125,6 +84,9 @@ export default function WealthManager() {
   const [assetNote, setAssetNote] = useState("");
   const [showAssetForm, setShowAssetForm] = useState(false);
   const [valueDrafts, setValueDrafts] = useState<Record<string, string>>({});
+  const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
+  const [fundImporting, setFundImporting] = useState(false);
+  const [fundImportNote, setFundImportNote] = useState("");
   const [txKind, setTxKind] = useState<TxKind>("contribution");
   const [txAssetId, setTxAssetId] = useState("");
   const [txAmount, setTxAmount] = useState("");
@@ -204,14 +166,15 @@ export default function WealthManager() {
   const cashValue = data.assets.filter(a => a.category === "cash").reduce((sum, a) => sum + a.value, 0);
   const netWorth = totalAssets - number(data.profile.liabilities);
   const invested = totalAssets - cashValue;
-  const annualized = xirr(data.transactions, totalAssets);
+  const annualized = xirr(data.transactions, totalAssets, today());
   const targetTotal = categories.reduce((sum, c) => sum + number(data.targets[c.key]), 0);
   const emergencyCoverage = data.profile.monthlyExpense > 0 ? cashValue / data.profile.monthlyExpense : null;
-  const unrealized = data.assets.filter(a => a.category !== "cash").reduce((sum, a) => sum + a.value - a.cost, 0);
-  const realized = data.transactions.reduce((sum, t) => sum + (t.kind === "sell" ? t.realizedPnl : 0), 0);
+  const performance = portfolioProfit(data.assets, data.transactions);
+  const unrealized = performance.unrealized;
+  const realized = performance.realized;
   const income = data.transactions.filter(t => t.kind === "dividend" || t.kind === "interest").reduce((sum, t) => sum + t.amount, 0);
   const costs = data.transactions.filter(t => t.kind === "fee" || t.kind === "tax").reduce((sum, t) => sum + t.amount, 0);
-  const totalGain = unrealized + realized + income - costs;
+  const totalGain = performance.total;
   const actualByClass = categories.map(c => ({ ...c, value: data.assets.filter(a => a.category === c.key).reduce((sum, a) => sum + a.value, 0) }));
   const maxAsset = [...data.assets].sort((a, b) => b.value - a.value)[0];
   const maxAssetWeight = maxAsset && totalAssets > 0 ? maxAsset.value / totalAssets * 100 : 0;
@@ -224,17 +187,108 @@ export default function WealthManager() {
     setData(prev => ({ ...mutator(prev), updatedAt: new Date().toISOString() }));
   }
   function addAsset() {
-    const value = number(assetValue), cost = number(assetCost);
-    if (!assetName.trim() || !assetValue.trim() || value < 0 || cost < 0) { setMessage("请填写资产名称和有效的市值、成本。"); return; }
-    const item: Asset = { id: uid(), name: assetName.trim(), code: assetCode.trim(), category: assetCategory, value, cost, updatedAt: today(), note: assetNote.trim() };
+    const value = Number(assetValue);
+    const enteredCost = assetCost.trim() ? Number(assetCost) : value;
+    if (!assetName.trim() || !assetValue.trim() || !Number.isFinite(value) || value < 0 || !Number.isFinite(enteredCost) || enteredCost < 0) { setMessage("请填写资产名称和有效的市值、成本。"); return; }
+    if (assetCode.trim() && data.assets.some(a => a.code === assetCode.trim())) { setMessage("该资产代码已存在，请更新原有资产，避免重复计算。"); return; }
+    const note = assetCost.trim() ? assetNote.trim() : [assetNote.trim(), "未提供历史成本，暂以录入市值作为成本基准"].filter(Boolean).join("；");
+    const item: Asset = { id: uid(), name: assetName.trim(), code: assetCode.trim(), category: assetCategory, value, cost: enteredCost, updatedAt: today(), note };
     update(prev => ({ ...prev, assets: [...prev.assets, item] }));
-    setAssetName(""); setAssetCode(""); setAssetValue(""); setAssetCost(""); setAssetNote(""); setShowAssetForm(false); setMessage("资产已添加。");
+    setAssetName(""); setAssetCode(""); setAssetValue(""); setAssetCost(""); setAssetNote(""); setShowAssetForm(false); setMessage("资产已添加；未提供成本的资产已按录入市值建立收益基准。");
   }
   function saveAssetValue(asset: Asset) {
-    const value = number(valueDrafts[asset.id] ?? String(asset.value));
-    if (!Number.isFinite(value) || value < 0) { setMessage("资产市值必须是大于或等于0的数字。"); return; }
-    update(prev => ({ ...prev, assets: prev.assets.map(a => a.id === asset.id ? { ...a, value, updatedAt: today() } : a) }));
-    setMessage(asset.name + " 的最新估值已更新。");
+    const valueRaw = valueDrafts[asset.id] ?? String(asset.value);
+    const costRaw = costDrafts[asset.id] ?? String(asset.cost);
+    const value = Number(valueRaw), cost = Number(costRaw);
+    if (valueRaw.trim() === "" || costRaw.trim() === "" || !Number.isFinite(value) || value < 0 || !Number.isFinite(cost) || cost < 0) { setMessage("资产市值和成本都必须是有效的非负数字。"); return; }
+    update(prev => ({ ...prev, assets: prev.assets.map(a => a.id === asset.id ? { ...a, value, cost, updatedAt: today() } : a) }));
+    setMessage(asset.name + " 的市值和成本已更新。");
+  }
+  function classifyFund(type: string, name: string): AssetClass {
+    const text = type + " " + name;
+    if (/货币/.test(text)) return "cash";
+    if (/债券|固收/.test(text)) return "bond";
+    if (/黄金|商品/.test(text)) return "gold";
+    if (/QDII|海外|全球|美股|纳指|标普/.test(text)) return "globalEquity";
+    if (/股票|指数|ETF|混合/.test(text)) return "domesticEquity";
+    return "other";
+  }
+  async function importExistingFundHoldings() {
+    setFundImporting(true);
+    setFundImportNote("正在读取原基金持仓和最新公布净值…");
+    try {
+      const readJson = (key: string) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
+      const backup = readJson("weis-finance-portfolio-backup-v1") || {};
+      const localMeta = readJson("weis-finance-portfolio-v2") || backup;
+      const localHoldings = readJson("weis-finance-holdings") || backup.holdings || {};
+      const remoteMeta: any = {};
+      try {
+        const { data: auth } = await supabase.auth.getUser();
+        if (auth.user) {
+          const { data: row, error } = await supabase.from("finance_portfolios").select("codes,names,holdings").eq("user_id", auth.user.id).maybeSingle();
+          if (!error && row) Object.assign(remoteMeta, row);
+        }
+      } catch { /* Local portfolio remains a valid import source when cloud is unavailable. */ }
+      const remoteHoldings = remoteMeta.holdings && typeof remoteMeta.holdings === "object" ? remoteMeta.holdings : {};
+      const holdings = { ...remoteHoldings, ...localHoldings };
+      const codes = [...new Set([...(Array.isArray(remoteMeta.codes) ? remoteMeta.codes : []), ...(Array.isArray(localMeta.codes) ? localMeta.codes : []), ...Object.keys(holdings)])].filter((code): code is string => typeof code === "string" && /^\\d{6}$/.test(code));
+      const names = { ...(remoteMeta.names || {}), ...(localMeta.names || {}) } as Record<string, string>;
+      const active = codes.filter(code => Number(holdings[code]?.quantity) > 0);
+      if (!active.length) { setFundImportNote("没有发现已填写持有份额的基金。请先到原来的「我的持仓」页面维护份额。"); return; }
+      const [catalogResponse, ...quoteResponses] = await Promise.all([
+        fetch("/api/finance/catalog", { cache: "no-store" }),
+        ...active.map(code => fetch("/api/finance/quote?kind=fund&code=" + code, { cache: "no-store" }))
+      ]);
+      const catalogBody = catalogResponse.ok ? await catalogResponse.json().catch(() => null) : null;
+      const catalog = Array.isArray(catalogBody?.funds) ? catalogBody.funds : [];
+      const quotes = await Promise.all(quoteResponses.map(async response => response.ok ? response.json().catch(() => null) : null));
+      const imported: Asset[] = [];
+      let skipped = 0;
+      active.forEach((code, index) => {
+        const holding = holdings[code] || {};
+        const quantity = Number(holding.quantity);
+        const unitCost = Number(holding.cost);
+        const quote = quotes[index];
+        const price = Number(quote?.price);
+        if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quantity) || quantity <= 0) { skipped++; return; }
+        const fund = catalog.find((item: any) => item.code === code);
+        const name = names[code] || quote.name || fund?.name || code;
+        const value = price * quantity;
+        const costKnown = Number.isFinite(unitCost) && unitCost > 0;
+        const cost = costKnown ? unitCost * quantity : value;
+        const note = [
+          "由原「我的持仓」导入",
+          "持有份额 " + quantity,
+          "净值日期 " + String(quote.time || "未知"),
+          String(quote.source || "基金净值接口"),
+          costKnown ? "" : "原单位成本缺失，暂以导入时市值建立成本基准"
+        ].filter(Boolean).join("；");
+        imported.push({
+          id: uid(), name, code: "fund:" + code, category: classifyFund(String(fund?.type || ""), name),
+          value, cost, updatedAt: today(), note
+        });
+      });
+      if (!imported.length) { setFundImportNote("没有成功导入基金：可能尚未录入份额，或基金净值接口暂不可用。" + (skipped ? " 未取得有效净值的基金 " + skipped + " 只已跳过。" : "")); return; }
+      update(prev => {
+        const assets = [...prev.assets];
+        for (const item of imported) {
+          const index = assets.findIndex(a => a.code === item.code || a.code === item.code.slice(5));
+          if (index >= 0) assets[index] = { ...assets[index], ...item, id: assets[index].id };
+          else assets.push(item);
+        }
+        const transactions = [...prev.transactions];
+        if (transactions.length === 0 && assets.length > 0) {
+          const openingValue = assets.reduce((sum, asset) => sum + asset.value, 0);
+          transactions.push({ id: uid(), date: today(), kind: "opening", assetId: "", amount: openingValue, costRemoved: 0, realizedPnl: 0, note: "首次导入时建立期初资产基准，不代表当日资金转入" });
+        }
+        return { ...prev, assets, transactions };
+      });
+      setFundImportNote("基金持仓导入完成：" + imported.length + " 只已更新估值" + (skipped ? "，" + skipped + " 只因份额或净值无效而跳过。" : "。") + " 原基金持仓数据未被修改。");
+    } catch (error) {
+      setFundImportNote("导入失败：" + (error instanceof Error ? error.message : "暂时无法读取原基金持仓。"));
+    } finally {
+      setFundImporting(false);
+    }
   }
   function removeAsset(asset: Asset) {
     if (data.transactions.some(t => t.assetId === asset.id)) { setMessage("该资产已有交易流水。请保留资产记录，或先处理关联流水。"); return; }
@@ -242,32 +296,30 @@ export default function WealthManager() {
     setMessage("资产记录已删除。");
   }
   function addTransaction() {
-    const amount = number(txAmount);
-    if (!txAmount.trim() || amount <= 0) { setMessage("请输入大于0的交易金额。"); return; }
-    let assets = [...data.assets], costRemoved = 0, realizedPnl = 0;
-    if (txKind === "buy" || txKind === "sell") {
-      const index = assets.findIndex(a => a.id === txAssetId);
-      if (index < 0) { setMessage("买入或卖出前，请先选择对应资产。"); return; }
-      const asset = assets[index];
-      if (asset.category === "cash") { setMessage("请选择非现金资产进行买卖。"); return; }
-      if (txKind === "buy") {
-        assets[index] = { ...asset, value: asset.value + amount, cost: asset.cost + amount, updatedAt: today() };
-        assets = addCash(assets, -amount);
-      } else {
-        if (amount > asset.value) { setMessage("卖出金额不能超过该资产当前市值。"); return; }
-        costRemoved = txCostRemoved.trim() ? number(txCostRemoved) : (asset.value > 0 ? amount * asset.cost / asset.value : 0);
-        if (costRemoved < 0 || costRemoved > asset.cost) { setMessage("卖出对应成本不能超过该资产剩余成本。"); return; }
-        realizedPnl = amount - costRemoved;
-        assets[index] = { ...asset, value: Math.max(0, asset.value - amount), cost: Math.max(0, asset.cost - costRemoved), updatedAt: today() };
-        assets = addCash(assets, amount);
-      }
-    } else {
-      const delta = txKind === "contribution" || txKind === "dividend" || txKind === "interest" ? amount : -amount;
-      assets = addCash(assets, delta);
+    const amount = Number(txAmount);
+    if (!txAmount.trim() || !Number.isFinite(amount) || amount <= 0) { setMessage("请输入大于0的有效交易金额。"); return; }
+    if (txKind === "opening") { setMessage("期初资产基准由系统自动建立，不需要手动录入。"); return; }
+    const requestedCost = txCostRemoved.trim() ? Number(txCostRemoved) : undefined;
+    if (txKind === "sell" && requestedCost !== undefined && (!Number.isFinite(requestedCost) || requestedCost < 0)) { setMessage("卖出对应成本必须是有效的非负数字。"); return; }
+    let result: ReturnType<typeof applyLedgerTransaction<Asset>>;
+    try {
+      result = applyLedgerTransaction({ assets: data.assets, kind: txKind, amount, assetId: txAssetId, costRemoved: requestedCost, date: txDate || today() });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "交易无法入账，请检查现金余额和资产金额。");
+      return;
     }
-    const tx: Tx = { id: uid(), date: txDate || today(), kind: txKind, assetId: txAssetId, amount, costRemoved, realizedPnl, note: txNote.trim() };
-    update(prev => ({ ...prev, assets, transactions: [...prev.transactions, tx] }));
-    setTxAmount(""); setTxCostRemoved(""); setTxNote(""); setTxAssetId(""); setMessage("交易流水已记录，资产和现金余额已按交易类型更新。");
+    const tx: Tx = { id: uid(), date: txDate || today(), kind: txKind, assetId: txAssetId, amount, costRemoved: result.costRemoved, realizedPnl: result.realizedPnl, note: txNote.trim() };
+    update(prev => {
+      const transactions = [...prev.transactions];
+      if (transactions.length === 0 && prev.assets.length > 0) {
+        const openingValue = prev.assets.reduce((sum, asset) => sum + asset.value, 0);
+        transactions.push({ id: uid(), date: tx.date, kind: "opening", assetId: "", amount: openingValue, costRemoved: 0, realizedPnl: 0, note: "首次记账时建立期初资产基准，不代表当日资金转入" });
+      }
+      transactions.push(tx);
+      return { ...prev, assets: result.assets, transactions };
+    });
+    setTxAmount(""); setTxCostRemoved(""); setTxNote(""); setTxAssetId("");
+    setMessage("交易流水已记录。系统已按现金成本比例结转，并阻止现金余额出现负数。");
   }
   function generateTargets() {
     const horizonCap = data.profile.horizonYears <= 3 ? 15 : data.profile.horizonYears <= 7 ? 35 : data.profile.horizonYears <= 15 ? 55 : 70;
@@ -347,13 +399,13 @@ export default function WealthManager() {
           <section className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Metric label="净资产" value={money(netWorth)} detail={"总资产 " + money(totalAssets) + " · 负债 " + money(data.profile.liabilities)} />
             <Metric label="投资资产" value={money(invested)} detail="不含现金及货币类资产" />
-            <Metric label="累计收益估算" value={money(totalGain)} detail={"浮动 " + money(unrealized) + " · 已实现/收入扣费 " + money(realized + income - costs)} tone={totalGain >= 0 ? "text-rose-600" : "text-emerald-600"} />
+            <Metric label="累计收益估算" value={money(totalGain)} detail={"浮动 " + money(unrealized) + " · 已实现 " + money(realized)} tone={totalGain >= 0 ? "text-rose-600" : "text-emerald-600"} />
             <Metric label="资金加权年化收益" value={pct(annualized)} detail={annualized == null ? "录入资金转入/转出流水后计算" : "根据外部现金流及当前总资产估算"} />
           </section>
           <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
             <section className={panel}>
               <SectionTitle title="财富变化轨迹" note="按你访问并更新估值的日期记录快照；没有历史记录时不会伪造曲线。" />
-              {data.snapshots.length < 2 ? <div className="grid h-48 place-items-center rounded-xl bg-slate-50 text-center text-xs leading-6 text-slate-400">目前历史快照不足。<br/>录入资产并持续更新估值后，这里会逐步形成财富曲线。</div> : <div className="pt-2"><svg viewBox="0 0 760 220" className="h-52 w-full" preserveAspectRatio="none"><path d={data.snapshots.slice(-60).map((s, i, arr) => (i ? "L" : "M") + (i / Math.max(1, arr.length - 1) * 740 + 10) + " " + (190 - (s.value - Math.min(...arr.map(x => x.value))) / Math.max(1, Math.max(...arr.map(x => x.value)) - Math.min(...arr.map(x => x.value))) * 160)).join(" ")}" fill="none" stroke="#4f46e5" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/></svg><div className="flex justify-between text-[10px] text-slate-400"><span>{data.snapshots[Math.max(0, data.snapshots.length - 60)]?.date}</span><span>{data.snapshots.at(-1)?.date}</span></div></div>}
+              {data.snapshots.length < 2 ? <div className="grid h-48 place-items-center rounded-xl bg-slate-50 text-center text-xs leading-6 text-slate-400">目前历史快照不足。<br/>录入资产并持续更新估值后，这里会逐步形成财富曲线。</div> : <div className="pt-2"><svg viewBox="0 0 760 220" className="h-52 w-full" preserveAspectRatio="none"><path d={data.snapshots.slice(-60).map((s, i, arr) => (i ? "L" : "M") + (i / Math.max(1, arr.length - 1) * 740 + 10) + " " + (190 - (s.value - Math.min(...arr.map(x => x.value))) / Math.max(1, Math.max(...arr.map(x => x.value)) - Math.min(...arr.map(x => x.value))) * 160)).join(" ")} fill="none" stroke="#4f46e5" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/></svg><div className="flex justify-between text-[10px] text-slate-400"><span>{data.snapshots[Math.max(0, data.snapshots.length - 60)]?.date}</span><span>{data.snapshots.at(-1)?.date}</span></div></div>}
             </section>
             <section className={panel}>
               <SectionTitle title="资产结构" note="按当前录入的市值计算，不自动推断未披露的基金底层持仓。" action={<button className="text-xs font-semibold text-indigo-600" onClick={() => setTab("allocation")}>配置诊断 →</button>} />
@@ -399,9 +451,10 @@ export default function WealthManager() {
           </section>
           <section className={panel + " mt-4"}>
             <SectionTitle title="资产录入与估值" note="支持现金、债券、国内权益、海外权益、黄金、房地产及其他资产。当前市值可手动更新；代码仅作为识别备注。"/>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">当前资产 {data.assets.length} 项 · 合计 {money(totalAssets)}</p><button onClick={() => setShowAssetForm(v => !v)} className={btn + " bg-slate-900 text-white"}>{showAssetForm ? "收起表单" : "+ 添加资产"}</button></div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">当前资产 {data.assets.length} 项 · 合计 {money(totalAssets)}</p><div className="flex flex-wrap gap-2"><button onClick={() => void importExistingFundHoldings()} disabled={fundImporting} className={btn + " border border-indigo-200 bg-indigo-50 text-indigo-700"}>{fundImporting ? "正在同步…" : "同步原基金持仓"}</button><button onClick={() => setShowAssetForm(v => !v)} className={btn + " bg-slate-900 text-white"}>{showAssetForm ? "收起表单" : "+ 添加资产"}</button></div></div>
+            {fundImportNote && <p role="status" className="mb-3 rounded-xl bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-800">{fundImportNote}</p>}
             {showAssetForm && <div className="mb-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs text-slate-500">资产名称<input className={cx + " mt-1"} value={assetName} onChange={e => setAssetName(e.target.value)} placeholder="例如：沪深300ETF"/></label><label className="text-xs text-slate-500">代码/标识<input className={cx + " mt-1"} value={assetCode} onChange={e => setAssetCode(e.target.value)} placeholder="可选"/></label><label className="text-xs text-slate-500">资产类别<select className={cx + " mt-1"} value={assetCategory} onChange={e => setAssetCategory(e.target.value as AssetClass)}>{categories.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label><label className="text-xs text-slate-500">当前市值（元）<input className={cx + " mt-1"} type="number" min="0" value={assetValue} onChange={e => setAssetValue(e.target.value)} placeholder="0"/></label><label className="text-xs text-slate-500">持仓剩余成本（元）<input className={cx + " mt-1"} type="number" min="0" value={assetCost} onChange={e => setAssetCost(e.target.value)} placeholder="0"/></label><label className="text-xs text-slate-500 sm:col-span-2">备注<input className={cx + " mt-1"} value={assetNote} onChange={e => setAssetNote(e.target.value)} placeholder="账户、币种或估值来源"/></label><div className="flex items-end"><button onClick={addAsset} className={btn + " w-full bg-indigo-600 text-white"}>保存资产</button></div></div>}
-            {data.assets.length === 0 ? <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">还没有资产。先添加一项资产，建立你的个人资产负债表。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead><tr className="border-b text-slate-400"><th className="py-3">资产</th><th>类别</th><th>当前市值</th><th>剩余成本</th><th>浮动盈亏</th><th>估值日期</th><th>操作</th></tr></thead><tbody>{data.assets.map(a => <tr key={a.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{a.name}<p className="mt-1 font-normal text-slate-400">{a.code || a.note || "—"}</p></td><td>{categories.find(c => c.key === a.category)?.label}</td><td><input className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 tabular-nums" type="number" min="0" value={valueDrafts[a.id] ?? String(a.value)} onChange={e => setValueDrafts(p => ({ ...p, [a.id]: e.target.value }))}/></td><td>{money(a.cost)}</td><td className={a.value - a.cost >= 0 ? "text-rose-600" : "text-emerald-600"}>{money(a.value - a.cost)}</td><td>{a.updatedAt}</td><td><button onClick={() => saveAssetValue(a)} className="mr-2 font-semibold text-indigo-600">更新</button><button onClick={() => removeAsset(a)} className="text-slate-400 hover:text-rose-600">删除</button></td></tr>)}</tbody></table></div>}
+            {data.assets.length === 0 ? <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">还没有资产。先添加一项资产，建立你的个人资产负债表。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead><tr className="border-b text-slate-400"><th className="py-3">资产</th><th>类别</th><th>当前市值</th><th>剩余成本</th><th>浮动盈亏</th><th>估值日期</th><th>操作</th></tr></thead><tbody>{data.assets.map(a => <tr key={a.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{a.name}<p className="mt-1 font-normal text-slate-400">{a.code || a.note || "—"}</p></td><td>{categories.find(c => c.key === a.category)?.label}</td><td><input className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 tabular-nums" type="number" min="0" value={valueDrafts[a.id] ?? String(a.value)} onChange={e => setValueDrafts(p => ({ ...p, [a.id]: e.target.value }))}/></td><td><input className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 tabular-nums" type="number" min="0" value={costDrafts[a.id] ?? String(a.cost)} onChange={e => setCostDrafts(p => ({ ...p, [a.id]: e.target.value }))}/></td><td className={a.value - a.cost >= 0 ? "text-rose-600" : "text-emerald-600"}>{money(a.value - a.cost)}</td><td>{a.updatedAt}</td><td><button onClick={() => saveAssetValue(a)} className="mr-2 font-semibold text-indigo-600">更新</button><button onClick={() => removeAsset(a)} className="text-slate-400 hover:text-rose-600">删除</button></td></tr>)}</tbody></table></div>}
           </section>
         </>}
 
@@ -438,9 +491,9 @@ export default function WealthManager() {
 
         {tab === "transactions" && <>
           <section className={panel}>
-            <SectionTitle title="记录交易与现金流" note="资金转入/取出用于资金加权收益计算；买卖会在资产与现金账户之间转移金额；分红、利息、费用和税费单独记录。"/>
+            <SectionTitle title="记录交易与现金流" note="买卖、取出、费用会从所有现金类资产中按顺序扣减；买入和卖出自动结转成本，分红和利息增加现金但不重复计入收益。"/>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-              <label className="text-xs text-slate-500">交易类型<select className={cx + " mt-1"} value={txKind} onChange={e => setTxKind(e.target.value as TxKind)}>{Object.entries(kindLabels).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+              <label className="text-xs text-slate-500">交易类型<select className={cx + " mt-1"} value={txKind} onChange={e => setTxKind(e.target.value as TxKind)}>{Object.entries(kindLabels).filter(([k]) => k !== "opening").map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></label>
               <label className="text-xs text-slate-500">交易日期<input className={cx + " mt-1"} type="date" value={txDate} onChange={e => setTxDate(e.target.value)}/></label>
               <label className="text-xs text-slate-500">金额（元）<input className={cx + " mt-1"} type="number" min="0.01" value={txAmount} onChange={e => setTxAmount(e.target.value)} placeholder="0.00"/></label>
               {(txKind === "buy" || txKind === "sell") && <label className="text-xs text-slate-500">对应资产<select className={cx + " mt-1"} value={txAssetId} onChange={e => setTxAssetId(e.target.value)}><option value="">请选择</option>{data.assets.filter(a => a.category !== "cash").map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
@@ -448,11 +501,11 @@ export default function WealthManager() {
               <label className="text-xs text-slate-500 lg:col-span-2">备注<input className={cx + " mt-1"} value={txNote} onChange={e => setTxNote(e.target.value)} placeholder="交易说明、账户等"/></label>
             </div>
             <button onClick={addTransaction} className={btn + " mt-3 bg-indigo-600 text-white"}>保存交易流水</button>
-            <p className="mt-3 text-[11px] leading-5 text-slate-400">买入会增加所选资产市值和成本，并减少现金；卖出会减少资产市值、按填写或比例估算对应成本，并增加现金。录入历史交易时，请尽量按真实时间顺序；交易完成后仍应按最新估值更新资产市值。</p>
+            <p className="mt-3 text-[11px] leading-5 text-slate-400">买入、取出、手续费和税费不能超过现有现金余额；买卖按资产成本结转，现金分红/利息和费用已经反映在现金市值与成本差额中，不会在累计收益里重复加减。首次记账时系统会建立期初资产基准，用于后续资金加权收益计算。</p>
           </section>
           <section className={panel + " mt-4"}>
             <SectionTitle title="交易明细" note="外部资金流与内部交易分开统计，避免把买入和卖出误算成新增投资本金。"/>
-            {data.transactions.length === 0 ? <p className="py-8 text-center text-xs text-slate-400">尚无交易流水。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead><tr className="border-b text-slate-400"><th className="py-3">日期</th><th>类型</th><th>资产/备注</th><th>金额</th><th>已实现盈亏</th><th>操作</th></tr></thead><tbody>{[...data.transactions].sort((a,b) => b.date.localeCompare(a.date)).map(t => <tr key={t.id} className="border-b border-slate-100"><td className="py-3">{t.date}</td><td className="font-semibold">{kindLabels[t.kind]}</td><td>{data.assets.find(a => a.id === t.assetId)?.name || t.note || "现金流"}</td><td>{money(t.amount)}</td><td className={t.realizedPnl >= 0 ? "text-rose-600" : "text-emerald-600"}>{t.kind === "sell" ? money(t.realizedPnl) : "—"}</td><td><button onClick={() => setMessage("为避免资产余额与流水不一致，暂不支持直接删除单条流水。请通过新增更正流水调整。")} className="text-slate-400">更正说明</button></td></tr>)}</tbody></table></div>}
+            {data.transactions.length === 0 ? <p className="py-8 text-center text-xs text-slate-400">尚无交易流水。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead><tr className="border-b text-slate-400"><th className="py-3">日期</th><th>类型</th><th>资产/备注</th><th>金额</th><th>已实现盈亏</th><th>操作</th></tr></thead><tbody>{[...data.transactions].sort((a,b) => b.date.localeCompare(a.date)).map(t => <tr key={t.id} className="border-b border-slate-100"><td className="py-3">{t.date}</td><td className="font-semibold">{kindLabels[t.kind]}</td><td>{data.assets.find(a => a.id === t.assetId)?.name || t.note || "现金流"}</td><td>{money(t.amount)}</td><td className={t.realizedPnl >= 0 ? "text-rose-600" : "text-emerald-600"}>{t.realizedPnl !== 0 ? money(t.realizedPnl) : "—"}</td><td><button onClick={() => setMessage("为避免资产余额与流水不一致，暂不支持直接删除单条流水。请通过新增更正流水调整。")} className="text-slate-400">更正说明</button></td></tr>)}</tbody></table></div>}
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="累计转入" value={money(data.transactions.filter(t => t.kind === "contribution").reduce((s,t) => s+t.amount,0))}/><Metric label="累计取出" value={money(data.transactions.filter(t => t.kind === "withdrawal").reduce((s,t) => s+t.amount,0))}/><Metric label="分红及利息" value={money(income)}/><Metric label="费用及税费" value={money(costs)}/></div>
           </section>
         </>}
