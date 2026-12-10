@@ -135,6 +135,10 @@ function yearsUntil(targetDate: string) {
   const target = new Date(targetDate + "T00:00:00").getTime();
   return Number.isFinite(target) ? Math.max(0, (target - Date.now()) / 31557600000) : 0;
 }
+function isOlderThan30Days(date: string) {
+  const timestamp = new Date(date).getTime();
+  return Number.isFinite(timestamp) && (Date.now() - timestamp) / 86400000 > 30;
+}
 
 export default function WealthManager() {
   const [data, setData] = useState<WealthData>(normalizeData(null));
@@ -230,7 +234,7 @@ export default function WealthManager() {
   const maxAssetWeight = maxAsset && totalAssets > 0 ? maxAsset.value / totalAssets * 100 : 0;
   const dd = maxDrawdown(data.snapshots);
   const stressLoss = actualByClass.reduce((sum, c) => sum + c.value * c.shock / 100, 0);
-  const staleAssets = data.assets.filter(a => a.updatedAt && (Date.now() - new Date(a.updatedAt).getTime()) / 86400000 > 30);
+  const staleAssets = data.assets.filter(a => a.updatedAt && isOlderThan30Days(a.updatedAt));
   const recentTx = [...data.transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
 
   function update(mutator: (prev: WealthData) => WealthData) {
