@@ -131,11 +131,14 @@ function Metric({ label, value, detail, tone = "text-slate-900" }: { label: stri
 function Bar({ value, color }: { value: number; color: string }) {
   return <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: Math.max(0, Math.min(100, value)) + "%", background: color }} /></div>;
 }
+function yearsUntil(targetDate: string) {
+  const target = new Date(targetDate + "T00:00:00").getTime();
+  return Number.isFinite(target) ? Math.max(0, (target - Date.now()) / 31557600000) : 0;
+}
 
 export default function WealthManager() {
   const [data, setData] = useState<WealthData>(normalizeData(null));
   const [ready, setReady] = useState(false);
-  const [nowTimestamp, setNowTimestamp] = useState<number | null>(null);
   const [cloudNote, setCloudNote] = useState("正在加载资产数据…");
   const [tab, setTab] = useState<Tab>("overview");
   const [assetName, setAssetName] = useState("");
@@ -164,8 +167,6 @@ export default function WealthManager() {
   const [compoundYears, setCompoundYears] = useState("20");
   const [compoundMonthly, setCompoundMonthly] = useState("2000");
   const [message, setMessage] = useState("");
-
-  useEffect(() => { setNowTimestamp(Date.now()); }, []);
 
   useEffect(() => {
     let alive = true;
@@ -211,21 +212,6 @@ export default function WealthManager() {
     return () => window.clearTimeout(timer);
   }, [data, ready]);
 
-  useEffect(() => {
-    if (!ready) return;
-    const value = data.assets.reduce((sum, a) => sum + a.value, 0);
-    if (value <= 0) return;
-    const date = today();
-    const last = data.snapshots[data.snapshots.length - 1];
-    if (last?.date === date && last.value === value) return;
-    setData(prev => {
-      const rows = [...prev.snapshots];
-      if (rows[rows.length - 1]?.date === date) rows[rows.length - 1] = { date, value };
-      else rows.push({ date, value });
-      return { ...prev, snapshots: rows.slice(-365), updatedAt: new Date().toISOString() };
-    });
-  }, [data.assets, ready]);
-
   const totalAssets = data.assets.reduce((sum, a) => sum + a.value, 0);
   const cashValue = data.assets.filter(a => a.category === "cash").reduce((sum, a) => sum + a.value, 0);
   const netWorth = totalAssets - number(data.profile.liabilities);
@@ -244,11 +230,25 @@ export default function WealthManager() {
   const maxAssetWeight = maxAsset && totalAssets > 0 ? maxAsset.value / totalAssets * 100 : 0;
   const dd = maxDrawdown(data.snapshots);
   const stressLoss = actualByClass.reduce((sum, c) => sum + c.value * c.shock / 100, 0);
-  const staleAssets = nowTimestamp == null ? [] : data.assets.filter(a => a.updatedAt && (nowTimestamp - new Date(a.updatedAt).getTime()) / 86400000 > 30);
+  const staleAssets = data.assets.filter(a => a.updatedAt && (Date.now() - new Date(a.updatedAt).getTime()) / 86400000 > 30);
   const recentTx = [...data.transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
 
   function update(mutator: (prev: WealthData) => WealthData) {
-    setData(prev => ({ ...mutator(prev), updatedAt: new Date().toISOString() }));
+    const timestamp = new Date().toISOString();
+    const date = timestamp.slice(0, 10);
+    setData(prev => {
+      const next = mutator(prev);
+      const beforeValue = prev.assets.reduce((sum, asset) => sum + asset.value, 0);
+      const afterValue = next.assets.reduce((sum, asset) => sum + asset.value, 0);
+      let snapshots = next.snapshots;
+      if (Math.abs(afterValue - beforeValue) > 1e-8) {
+        const rows = [...next.snapshots];
+        if (rows[rows.length - 1]?.date === date) rows[rows.length - 1] = { date, value: afterValue };
+        else rows.push({ date, value: afterValue });
+        snapshots = rows.slice(-365);
+      }
+      return { ...next, snapshots, updatedAt: timestamp };
+    });
   }
   function addAsset() {
     const value = Number(assetValue);
@@ -281,8 +281,9 @@ export default function WealthManager() {
     setFundImporting(true);
     setFundImportNote("正在读取原基金持仓和最新公布净值…");
     try {
-      const readJson = (key: string) => { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } };
-      const backup = readJson("weis-finance-portfolio-backup-v1") || {};
+      const readJson = (key: string): unknown => { try { return JSON.parse(localStorage.getItem(key) || "null") as unknown; } catch { return null; } };
+      const backupRaw = readJson("weis-finance-portfolio-backup-v1");
+      const backup = isRecord(backupRaw) ? backupRaw : {};
       const localMetaRaw = readJson("weis-finance-portfolio-v2");
       const localMeta = isRecord(localMetaRaw) ? localMetaRaw : backup;
       const localHoldingsRaw = readJson("weis-finance-holdings") || backup.holdings;
@@ -563,7 +564,7 @@ export default function WealthManager() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs text-slate-500">目标名称<input className={cx + " mt-1"} value={goalName} onChange={e => setGoalName(e.target.value)} placeholder="例如：购房首付"/></label><label className="text-xs text-slate-500">目标金额（元）<input className={cx + " mt-1"} type="number" min="1" value={goalTarget} onChange={e => setGoalTarget(e.target.value)}/></label><label className="text-xs text-slate-500">目标日期<input className={cx + " mt-1"} type="date" value={goalDate} onChange={e => setGoalDate(e.target.value)}/></label><label className="text-xs text-slate-500">当前已储备（元）<input className={cx + " mt-1"} type="number" min="0" value={goalCurrent} onChange={e => setGoalCurrent(e.target.value)}/></label><label className="text-xs text-slate-500">每月计划投入（元）<input className={cx + " mt-1"} type="number" min="0" value={goalMonthly} onChange={e => setGoalMonthly(e.target.value)}/></label></div>
             <div className="mt-3 flex flex-wrap items-end gap-3"><label className="w-40 text-xs text-slate-500">年化收益假设（%）<input className={cx + " mt-1"} type="number" value={goalReturn} onChange={e => setGoalReturn(e.target.value)}/></label><button onClick={() => { if (!goalName.trim() || number(goalTarget) <= 0 || !goalDate) { setMessage("请填写目标名称、金额和日期。"); return; } const g: Goal = { id: uid(), name: goalName.trim(), targetAmount: number(goalTarget), targetDate: goalDate, currentAmount: number(goalCurrent), monthlyContribution: number(goalMonthly), annualReturn: number(goalReturn) }; update(p => ({ ...p, goals: [...p.goals, g] })); setGoalName(""); setGoalTarget(""); setGoalDate(""); setMessage("财务目标已创建。"); }} className={btn + " bg-indigo-600 text-white"}>添加目标</button></div>
           </section>
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">{data.goals.map(g => { const yrs = Math.max(0, (new Date(g.targetDate + "T00:00:00").getTime() - (nowTimestamp ?? 0)) / 31557600000); const projection = futureValue(g.currentAmount, g.monthlyContribution, g.annualReturn, yrs, data.assumptions.fee, data.assumptions.inflation); const needed = yrs > 0 ? requiredMonthly(g.targetAmount, g.currentAmount, g.annualReturn, yrs, data.assumptions.fee) : Math.max(0, g.targetAmount - g.currentAmount); const progress = g.targetAmount > 0 ? Math.min(100, g.currentAmount / g.targetAmount * 100) : 0; return <section key={g.id} className={panel}><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">{g.name}</h3><p className="mt-1 text-xs text-slate-400">目标日期 {g.targetDate} · 剩余 {yrs.toFixed(1)} 年</p></div><button onClick={() => update(p => ({ ...p, goals: p.goals.filter(x => x.id !== g.id) }))} className="text-xs text-slate-400 hover:text-rose-600">删除</button></div><div className="mt-4 flex items-end justify-between"><div><p className="text-xs text-slate-400">当前储备</p><p className="mt-1 text-xl font-semibold">{money(g.currentAmount)}</p></div><div className="text-right"><p className="text-xs text-slate-400">目标金额</p><p className="mt-1 text-xl font-semibold">{money(g.targetAmount)}</p></div></div><div className="mt-3"><Bar value={progress} color="#4f46e5"/><p className="mt-1 text-right text-[10px] text-slate-400">{progress.toFixed(1)}% 已完成</p></div><div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3"><div><p className="text-[10px] text-slate-400">按计划投入的预测终值</p><p className="mt-1 font-semibold">{money(projection.fv)}</p></div><div><p className="text-[10px] text-slate-400">达到目标所需月投入</p><p className="mt-1 font-semibold text-indigo-700">{money(needed)}</p></div></div><p className="mt-3 text-[11px] text-slate-400">假设年化 {g.annualReturn}%；未达到目标时，可调整月投入或目标日期。收益假设不保证实现。</p></section>; })}</div>
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">{data.goals.map(g => { const yrs = yearsUntil(g.targetDate); const projection = futureValue(g.currentAmount, g.monthlyContribution, g.annualReturn, yrs, data.assumptions.fee, data.assumptions.inflation); const needed = yrs > 0 ? requiredMonthly(g.targetAmount, g.currentAmount, g.annualReturn, yrs, data.assumptions.fee) : Math.max(0, g.targetAmount - g.currentAmount); const progress = g.targetAmount > 0 ? Math.min(100, g.currentAmount / g.targetAmount * 100) : 0; return <section key={g.id} className={panel}><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">{g.name}</h3><p className="mt-1 text-xs text-slate-400">目标日期 {g.targetDate} · 剩余 {yrs.toFixed(1)} 年</p></div><button onClick={() => update(p => ({ ...p, goals: p.goals.filter(x => x.id !== g.id) }))} className="text-xs text-slate-400 hover:text-rose-600">删除</button></div><div className="mt-4 flex items-end justify-between"><div><p className="text-xs text-slate-400">当前储备</p><p className="mt-1 text-xl font-semibold">{money(g.currentAmount)}</p></div><div className="text-right"><p className="text-xs text-slate-400">目标金额</p><p className="mt-1 text-xl font-semibold">{money(g.targetAmount)}</p></div></div><div className="mt-3"><Bar value={progress} color="#4f46e5"/><p className="mt-1 text-right text-[10px] text-slate-400">{progress.toFixed(1)}% 已完成</p></div><div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3"><div><p className="text-[10px] text-slate-400">按计划投入的预测终值</p><p className="mt-1 font-semibold">{money(projection.fv)}</p></div><div><p className="text-[10px] text-slate-400">达到目标所需月投入</p><p className="mt-1 font-semibold text-indigo-700">{money(needed)}</p></div></div><p className="mt-3 text-[11px] text-slate-400">假设年化 {g.annualReturn}%；未达到目标时，可调整月投入或目标日期。收益假设不保证实现。</p></section>; })}</div>
           {data.goals.length === 0 && <p className="mt-4 rounded-xl bg-white p-8 text-center text-xs text-slate-400">还没有财务目标。建议从一个明确的金额和日期开始。</p>}
         </>}
 
