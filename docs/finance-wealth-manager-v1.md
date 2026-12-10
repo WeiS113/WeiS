@@ -1,4 +1,4 @@
-# WeiS Wealth Manager v1
+# WeiS Wealth Manager v1.1
 
 ## Purpose
 The /finance route is now the personal wealth-management workspace. The previous market/fund research center is preserved at /finance/markets; the existing /finance/holdings, /finance/research, fund detail, quote, and API routes are not removed.
@@ -8,7 +8,9 @@ The /finance route is now the personal wealth-management workspace. The previous
 - Asset allocation: risk/time-horizon questionnaire, transparent editable target-allocation draft, current-vs-target drift, threshold alerts, full-rebalance amounts and new-contribution distribution.
 - Compounding: initial invested principal, monthly contribution, editable bear/base/bull annual-return assumptions, fees and inflation; nominal and inflation-adjusted future values.
 - Goals: target amount/date, current savings, planned monthly contribution, assumed return, projected value and required monthly contribution.
-- Transaction ledger: external contributions/withdrawals, buys/sells, dividends, interest, fees and taxes. Buys/sells transfer value between cash and investment assets; external flows are isolated for XIRR.
+- Transaction ledger: cash-aware contributions/withdrawals, buys/sells, dividends, interest, fees and taxes. Cash cannot go negative; cash cost basis is proportionally settled on buys and withdrawals; dividends/interest and fees/taxes are reflected once in cash value-versus-cost profit.
+- Opening-balance baseline: when the first transaction is entered against existing assets, a non-cashflow opening record is created so subsequent XIRR is measured from a known start value.
+- Legacy fund bridge: import existing fund holdings from the existing `finance_portfolios` Supabase row or the original browser keys; current published NAVs are fetched from the existing quote API. Missing quotes are skipped, missing unit cost is assigned a neutral import-date basis, and the original portfolio is never modified.
 - Risk diagnostics: single-position concentration, stale valuations, cash reserve coverage and transparent static stress tests. Metrics requiring a complete price history are intentionally not fabricated.
 - Local JSON backup/restore and optional Supabase cloud sync.
 
@@ -19,16 +21,17 @@ Until the migration is applied, the app continues to save in browser localStorag
 
 ## Important data conventions
 - All asset values are entered in CNY-equivalent terms. Convert foreign-currency assets to CNY before entry and record the source in the note.
-- Market values and valuation dates are user-maintained in this release. The existing market research pages remain available separately; the new balance sheet does not claim that every holding is live-priced.
+- Manually entered market values remain user-maintained. Imported funds are valued from the existing public-NAV API at import time; estimates are not treated as verified holdings history and the original fund portfolio remains the source of truth for units/costs.
 - Record external transfers as contribution/withdrawal. Internal buys/sells are not external cash flows. The displayed XIRR is only meaningful when all material external flows and a reliable current portfolio value are entered.
-- For sells, enter the cost basis removed if known; otherwise the app estimates it proportionally from the remaining asset value/cost.
+- For sells, enter the cost basis removed if known; otherwise the app estimates it proportionally from current value/cost. The ledger uses FIFO cash-asset depletion and average cost within each depleted cash asset.
 - Daily wealth snapshots are recorded when the user opens the app and the portfolio value changes. Max drawdown is based only on available snapshots.
 - Stress-test shocks are transparent illustrative assumptions, not forecasts. Correlations, full fund look-through, taxes, FX, slippage and liquidity discounts are not yet modeled.
 
 ## Release checklist
 - [ ] Apply the Supabase migration and verify row-level security with two separate users.
 - [ ] Test local backup/restore before and after sign-in.
-- [ ] Verify contribution, withdrawal, buy, sell, dividend, fee and tax arithmetic.
+- [x] Add automated tests for zero-return compounding, goal date edge cases, cash sufficiency, buy/sell cost transfer, dividend/fee treatment, withdrawal realization, XIRR and maximum drawdown.
+- [ ] Verify contribution, withdrawal, buy, sell, dividend, fee and tax arithmetic against real anonymized examples.
 - [ ] Verify allocation target sums, drift threshold and cashflow-first contribution plan.
 - [ ] Verify compounding against an independent calculator for zero and non-zero return cases.
 - [ ] Verify XIRR using known dated cash flows.
