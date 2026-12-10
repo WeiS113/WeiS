@@ -231,7 +231,7 @@ export default function WealthManager() {
       } catch { /* Local portfolio remains a valid import source when cloud is unavailable. */ }
       const remoteHoldings = remoteMeta.holdings && typeof remoteMeta.holdings === "object" ? remoteMeta.holdings : {};
       const holdings = { ...remoteHoldings, ...localHoldings };
-      const codes = [...new Set([...(Array.isArray(remoteMeta.codes) ? remoteMeta.codes : []), ...(Array.isArray(localMeta.codes) ? localMeta.codes : []), ...Object.keys(holdings)])].filter((code): code is string => typeof code === "string" && /^\\d{6}$/.test(code));
+      const codes = [...new Set([...(Array.isArray(remoteMeta.codes) ? remoteMeta.codes : []), ...(Array.isArray(localMeta.codes) ? localMeta.codes : []), ...Object.keys(holdings)])].filter((code): code is string => typeof code === "string" && /^\d{6}$/.test(code));
       const names = { ...(remoteMeta.names || {}), ...(localMeta.names || {}) } as Record<string, string>;
       const active = codes.filter(code => Number(holdings[code]?.quantity) > 0);
       if (!active.length) { setFundImportNote("没有发现已填写持有份额的基金。请先到原来的「我的持仓」页面维护份额。"); return; }
@@ -301,7 +301,7 @@ export default function WealthManager() {
     if (txKind === "opening") { setMessage("期初资产基准由系统自动建立，不需要手动录入。"); return; }
     const requestedCost = txCostRemoved.trim() ? Number(txCostRemoved) : undefined;
     if (txKind === "sell" && requestedCost !== undefined && (!Number.isFinite(requestedCost) || requestedCost < 0)) { setMessage("卖出对应成本必须是有效的非负数字。"); return; }
-    let result: ReturnType<typeof applyLedgerTransaction<Asset>>;
+    let result: { assets: Asset[]; costRemoved: number; realizedPnl: number };
     try {
       result = applyLedgerTransaction({ assets: data.assets, kind: txKind, amount, assetId: txAssetId, costRemoved: requestedCost, date: txDate || today() });
     } catch (error) {
