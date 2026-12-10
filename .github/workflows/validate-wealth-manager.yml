@@ -1,0 +1,49 @@
+name: Validate Wealth Manager
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "components/WealthManager.tsx"
+      - "lib/wealth-math.mjs"
+      - "lib/wealth-math.d.mts"
+      - "tests/wealth-math.test.mjs"
+      - "app/finance/**"
+      - "package.json"
+      - ".github/workflows/validate-wealth-manager.yml"
+  push:
+    branches: [feature/wealth-management-v1]
+    paths:
+      - "components/WealthManager.tsx"
+      - "lib/wealth-math.mjs"
+      - "lib/wealth-math.d.mts"
+      - "tests/wealth-math.test.mjs"
+      - "app/finance/**"
+      - "package.json"
+      - ".github/workflows/validate-wealth-manager.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Test wealth calculations and ledger
+        run: npm run test:finance
+      - name: Lint wealth manager
+        run: npx eslint components/WealthManager.tsx
+      - name: Build Next.js app
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: build-only-placeholder-key
+        run: npm run build
