@@ -1,0 +1,38 @@
+# WeiS Wealth Manager v1
+
+## Purpose
+The /finance route is now the personal wealth-management workspace. The previous market/fund research center is preserved at /finance/markets; the existing /finance/holdings, /finance/research, fund detail, quote, and API routes are not removed.
+
+## Core capabilities
+- Personal balance sheet: assets, liabilities, net worth, asset values and cost basis.
+- Asset allocation: risk/time-horizon questionnaire, transparent editable target-allocation draft, current-vs-target drift, threshold alerts, full-rebalance amounts and new-contribution distribution.
+- Compounding: initial invested principal, monthly contribution, editable bear/base/bull annual-return assumptions, fees and inflation; nominal and inflation-adjusted future values.
+- Goals: target amount/date, current savings, planned monthly contribution, assumed return, projected value and required monthly contribution.
+- Transaction ledger: external contributions/withdrawals, buys/sells, dividends, interest, fees and taxes. Buys/sells transfer value between cash and investment assets; external flows are isolated for XIRR.
+- Risk diagnostics: single-position concentration, stale valuations, cash reserve coverage and transparent static stress tests. Metrics requiring a complete price history are intentionally not fabricated.
+- Local JSON backup/restore and optional Supabase cloud sync.
+
+## Supabase setup
+Review and run supabase/migrations/20261210_finance_wealth_manager.sql in the existing Supabase project's SQL editor. It creates finance_wealth_plans with row-level security so authenticated users can read/write only their own row. Existing finance tables are not modified.
+
+Until the migration is applied, the app continues to save in browser localStorage and displays a cloud-sync warning. Export a JSON backup before clearing browser storage or changing devices.
+
+## Important data conventions
+- All asset values are entered in CNY-equivalent terms. Convert foreign-currency assets to CNY before entry and record the source in the note.
+- Market values and valuation dates are user-maintained in this release. The existing market research pages remain available separately; the new balance sheet does not claim that every holding is live-priced.
+- Record external transfers as contribution/withdrawal. Internal buys/sells are not external cash flows. The displayed XIRR is only meaningful when all material external flows and a reliable current portfolio value are entered.
+- For sells, enter the cost basis removed if known; otherwise the app estimates it proportionally from the remaining asset value/cost.
+- Daily wealth snapshots are recorded when the user opens the app and the portfolio value changes. Max drawdown is based only on available snapshots.
+- Stress-test shocks are transparent illustrative assumptions, not forecasts. Correlations, full fund look-through, taxes, FX, slippage and liquidity discounts are not yet modeled.
+
+## Release checklist
+- [ ] Apply the Supabase migration and verify row-level security with two separate users.
+- [ ] Test local backup/restore before and after sign-in.
+- [ ] Verify contribution, withdrawal, buy, sell, dividend, fee and tax arithmetic.
+- [ ] Verify allocation target sums, drift threshold and cashflow-first contribution plan.
+- [ ] Verify compounding against an independent calculator for zero and non-zero return cases.
+- [ ] Verify XIRR using known dated cash flows.
+- [ ] Confirm Vercel preview build and mobile layouts.
+- [ ] Review quote provider permissions before any automatic price synchronization is added.
+
+This application is an educational planning and record-keeping tool, not a broker, custodian, tax service or personalized investment adviser.
