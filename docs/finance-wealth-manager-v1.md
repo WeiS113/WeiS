@@ -23,7 +23,7 @@ Until the migration is applied, the app continues to save in browser localStorag
 - All asset values are entered in CNY-equivalent terms. Convert foreign-currency assets to CNY before entry and record the source in the note.
 - Manually entered market values remain user-maintained. Imported funds are valued from the existing public-NAV API at import time; estimates are not treated as verified holdings history and the original fund portfolio remains the source of truth for units/costs.
 - Record external transfers as contribution/withdrawal. Internal buys/sells are not external cash flows. The displayed XIRR is only meaningful when all material external flows and a reliable current portfolio value are entered.
-- For sells, enter the cost basis removed if known; otherwise the app estimates it proportionally from current value/cost. The ledger uses FIFO cash-asset depletion and average cost within each depleted cash asset.
+- For sells, enter the cost basis removed if known; otherwise the app estimates it proportionally from current value/cost. The ledger uses a dedicated asset named `现金账户` as the settlement wallet; cash-like funds are not silently treated as immediately spendable cash.
 - Daily wealth snapshots are recorded when the user opens the app and the portfolio value changes. Max drawdown is based only on available snapshots.
 - Stress-test shocks are transparent illustrative assumptions, not forecasts. Correlations, full fund look-through, taxes, FX, slippage and liquidity discounts are not yet modeled.
 
