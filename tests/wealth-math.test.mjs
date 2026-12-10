@@ -75,5 +75,5 @@ test("maximum drawdown is calculated from ordered snapshots", () => {
 
 test("money-market fund assets are not silently treated as settlement cash", () => {
   const moneyFund = { id:"mmf", name:"货币基金", category:"cash", value:1000, cost:1000, updatedAt:"2026-01-01" };
-  assert.throws(() => applyLedgerTransaction({ assets:[moneyFund, fund(0,0)], kind:"buy", amount:100, assetId:"fund" }), /现金资产余额不足/);
+  assert.throws(() => applyLedgerTransaction({ assets:[moneyFund, fund(0,0)], kind:"buy", amount:100, assetId:"fund" }), /现金余额不足/);
 });
