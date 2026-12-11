@@ -58,6 +58,8 @@ create table if not exists public.wealth_daily_snapshots (
   user_id uuid not null references auth.users(id) on delete cascade,
   snapshot_date date not null,
   total_assets numeric(24,2) not null default 0,
+  liabilities numeric(24,2) not null default 0,
+  net_worth numeric(24,2) not null default 0,
   total_cost numeric(24,2) not null default 0,
   unrealized_pnl numeric(24,2) not null default 0,
   realized_pnl numeric(24,2) not null default 0,
