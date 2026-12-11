@@ -35,7 +35,9 @@ function calculate(assets:Asset[], transactions:Tx[]):Position[]{
     const soldCost=Math.min(quantity,q)*average;
     realized+=((amount>0?amount:q*n(tx.unit_price))-fee)*fx-soldCost;
     quantity=Math.max(0,quantity-q);cost=Math.max(0,cost-soldCost);
-   }else if(tx.transaction_type==="CASH_IN"){quantity+=amount;cost+=amount*fx;}\n   else if(tx.transaction_type==="CASH_OUT"){const cashOut=Math.min(quantity,amount);const average=quantity>0?cost/quantity:0;quantity=Math.max(0,quantity-cashOut);cost=Math.max(0,cost-cashOut*average);}\n   else if(tx.transaction_type==="INCOME"){realized+=(amount-fee)*fx;}
+   }else if(tx.transaction_type==="CASH_IN"){quantity+=amount;cost+=amount*fx;}
+   else if(tx.transaction_type==="CASH_OUT"){const cashOut=Math.min(quantity,amount);const average=quantity>0?cost/quantity:0;quantity=Math.max(0,quantity-cashOut);cost=Math.max(0,cost-cashOut*average);}
+   else if(tx.transaction_type==="INCOME"){realized+=(amount-fee)*fx;}
    else if(tx.transaction_type==="FEE"){realized-=(amount+fee)*fx;}
    else if(tx.transaction_type==="ADJUSTMENT"){
     quantity+=q;cost+=(amount>0?amount:q*n(tx.unit_price))*fx;
@@ -123,7 +125,10 @@ export default function WealthCenter(){
  async function createTransaction(){
   if(!userId||!txForm.asset_id){setMessage("请选择资产。");return;}
   const q=n(txForm.quantity),price=n(txForm.unit_price),amount=txForm.amount===""?q*price:n(txForm.amount),fee=n(txForm.fee);
-  const isCashFlow=txForm.transaction_type==="CASH_IN"||txForm.transaction_type==="CASH_OUT";\n  if(!isCashFlow&&(txForm.transaction_type==="BUY"||txForm.transaction_type==="SELL"||txForm.transaction_type==="ADJUSTMENT")&&q<=0){setMessage("该交易类型需要填写大于 0 的数量。");return;}\n  if(isCashFlow&&amount<=0){setMessage("外部资金转入/转出必须填写大于 0 的金额。");return;}\n  if(isCashFlow&&assets.find(a=>a.id===txForm.asset_id)?.asset_type!=="cash"){setMessage("外部资金流水请关联“现金”类别资产，并将现金资产单价设为 1。");return;}
+  const isCashFlow=txForm.transaction_type==="CASH_IN"||txForm.transaction_type==="CASH_OUT";
+  if(!isCashFlow&&(txForm.transaction_type==="BUY"||txForm.transaction_type==="SELL"||txForm.transaction_type==="ADJUSTMENT")&&q<=0){setMessage("该交易类型需要填写大于 0 的数量。");return;}
+  if(isCashFlow&&amount<=0){setMessage("外部资金转入/转出必须填写大于 0 的金额。");return;}
+  if(isCashFlow&&assets.find(a=>a.id===txForm.asset_id)?.asset_type!=="cash"){setMessage("外部资金流水请关联“现金”类别资产，并将现金资产单价设为 1。");return;}
   if(txForm.transaction_type==="SELL"||txForm.transaction_type==="CASH_OUT"){const held=positions.find(p=>p.asset.id===txForm.asset_id)?.quantity??0;const requested=txForm.transaction_type==="CASH_OUT"?amount:q;if(requested>held+1e-8){setMessage("卖出/转出金额或数量超过当前账面余额（"+held.toLocaleString("zh-CN")+"），请核对账本。");return;}}
   if(amount<0||fee<0||price<0||n(txForm.fx_rate)<=0){setMessage("金额、价格和费用不能为负数，汇率必须大于 0。");return;}
   setSaving(true);setMessage("");
