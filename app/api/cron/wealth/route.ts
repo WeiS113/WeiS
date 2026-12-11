@@ -134,6 +134,9 @@ export async function GET(request: NextRequest) {
       unchanged++; continue;
     }
     const quote = result.quote;
+    result.asset.current_price = quote.price;
+    result.asset.price_source = quote.source;
+    result.asset.price_as_of = quote.time;
     const { error: updateError } = await supabase.from("wealth_assets").update({
       current_price: quote.price, price_source: quote.source, price_as_of: quote.time, updated_at: new Date().toISOString()
     }).eq("id", result.asset.id).eq("user_id", result.asset.user_id);
