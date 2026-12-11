@@ -148,11 +148,11 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
       volatility = sd * Math.sqrt(252);
       // Explicit default risk-free assumption: 2% annualized, converted to a daily rate.
       sharpe = sd > 0 ? ((mean - (Math.pow(1.02, 1 / 252) - 1)) / sd) * Math.sqrt(252) : null;
-      let peak = -Infinity, maxDrop = 0;
-      for (const r of rows) {
-        const value = num(r.net_worth);
-        peak = Math.max(peak, value);
-        if (peak > 0) maxDrop = Math.max(maxDrop, (peak - value) / peak);
+      let wealthIndex = 1, peakIndex = 1, maxDrop = 0;
+      for (const dailyReturn of dailyReturns) {
+        wealthIndex *= 1 + dailyReturn;
+        peakIndex = Math.max(peakIndex, wealthIndex);
+        if (peakIndex > 0) maxDrop = Math.max(maxDrop, (peakIndex - wealthIndex) / peakIndex);
       }
       dailyMaxDrawdown = maxDrop * 100;
     }
