@@ -227,18 +227,18 @@ export default function MyHoldings() {
     try { const old = JSON.parse(localStorage.getItem(RK) || "[]"); localStorage.setItem(RK, JSON.stringify([...new Set([...old, c])])); } catch {}
   };
   return <div className="space-y-5">
-    <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#101b2c] text-white shadow-lg">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 px-5 py-5 sm:px-7">
-        <div><p className="text-[10px] font-semibold tracking-[.22em] text-cyan-300">PERSONAL PORTFOLIO · LIVE HOLDINGS</p><h2 className="mt-3 text-2xl font-semibold sm:text-3xl">我的持仓</h2><p className="mt-2 max-w-2xl text-xs leading-6 text-slate-300">管理实际持有基金、份额、单位成本与盈亏。与底层持仓穿透、组合风险研究分开呈现，但共用同一份组合数据。</p></div>
-        <div className="flex items-center gap-2"><span className="rounded-lg border border-white/15 px-3 py-2 text-[10px] text-slate-300">{portfolio.codes.length} 只基金</span><button onClick={() => void refresh()} disabled={loading} className="rounded-lg bg-cyan-300 px-3.5 py-2 text-xs font-bold text-slate-900 disabled:opacity-50">{loading ? "正在刷新…" : "刷新净值 ↻"}</button></div>
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-7">
+        <div><p className="text-[10px] font-semibold tracking-[.22em] text-[#c45b68]">PERSONAL PORTFOLIO · LIVE HOLDINGS</p><h2 className="mt-3 text-2xl font-semibold sm:text-3xl">我的持仓</h2><p className="mt-2 max-w-2xl text-xs leading-6 text-slate-600">管理实际持有基金、份额、单位成本与盈亏。与底层持仓穿透、组合风险研究分开呈现，但共用同一份组合数据。</p></div>
+        <div className="flex items-center gap-2"><span className="rounded-lg border border-white/15 px-3 py-2 text-[10px] text-slate-600">{portfolio.codes.length} 只基金</span><button onClick={() => void refresh()} disabled={loading} className="rounded-lg bg-[#c45b68] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#b85260] disabled:opacity-50">{loading ? "正在刷新…" : "刷新净值 ↻"}</button></div>
       </div>
       <div className="grid gap-3 px-5 py-5 sm:grid-cols-2 sm:px-7 xl:grid-cols-4">
-        <div><p className="text-[10px] text-slate-400">持仓总市值</p><p className="mt-2 text-2xl font-semibold tabular-nums">{priced ? money(value) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{priced}/{rows.length} 只已取得净值</p></div>
-        <div><p className="text-[10px] text-slate-400">持仓累计盈亏</p><p className={"mt-2 text-2xl font-semibold tabular-nums " + (pnl >= 0 ? "text-rose-300" : "text-emerald-300")}>{pnlComplete ? money(pnl) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{pnlComplete ? "累计收益率 " + percent(pnlRate) : costRows + "/" + rows.length + " 只具备成本与净值，暂不汇总"}</p></div>
-        <div><p className="text-[10px] text-slate-400">当日持仓盈亏</p><p className="mt-2 text-2xl font-semibold tabular-nums">{dailyComplete ? money(daily) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{dailyComplete ? "按有效净值涨跌计算" : "等待全部基金取得当日有效净值"}</p></div>
-        <div><p className="text-[10px] text-slate-400">累计投入成本</p><p className="mt-2 text-2xl font-semibold tabular-nums">{costComplete ? money(costTotal) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{costComplete ? "全部基金成本数据完整" : costRows + "/" + rows.length + " 只已录入成本"}</p></div>
+        <div><p className="text-[10px] text-slate-500">持仓总市值</p><p className="mt-2 text-2xl font-semibold tabular-nums">{priced ? money(value) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{priced}/{rows.length} 只已取得净值</p></div>
+        <div><p className="text-[10px] text-slate-500">持仓累计盈亏</p><p className={"mt-2 text-2xl font-semibold tabular-nums " + (pnl >= 0 ? "text-rose-600" : "text-emerald-600")}>{pnlComplete ? money(pnl) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{pnlComplete ? "累计收益率 " + percent(pnlRate) : costRows + "/" + rows.length + " 只具备成本与净值，暂不汇总"}</p></div>
+        <div><p className="text-[10px] text-slate-500">当日持仓盈亏</p><p className="mt-2 text-2xl font-semibold tabular-nums">{dailyComplete ? money(daily) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{dailyComplete ? "按有效净值涨跌计算" : "等待全部基金取得当日有效净值"}</p></div>
+        <div><p className="text-[10px] text-slate-500">累计投入成本</p><p className="mt-2 text-2xl font-semibold tabular-nums">{costComplete ? money(costTotal) : "—"}</p><p className="mt-1 text-[10px] text-slate-400">{costComplete ? "全部基金成本数据完整" : costRows + "/" + rows.length + " 只已录入成本"}</p></div>
       </div>
-      <div className="flex flex-wrap justify-between gap-2 border-t border-white/10 bg-white/[.035] px-5 py-3 text-[10px] text-slate-400 sm:px-7"><span>数据刷新：{updated || "等待首次刷新"}</span><span>交易时段每 60 秒更新盘中估算；非交易时段显示最近正式净值，估算不等于基金公司最终净值</span></div>
+      <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3 text-[10px] text-slate-500 sm:px-7"><span>数据刷新：{updated || "等待首次刷新"}</span><span>交易时段每 60 秒更新盘中估算；非交易时段显示最近正式净值，估算不等于基金公司最终净值</span></div>
     </div>
     <div className="grid gap-5 xl:grid-cols-[1.3fr_.7fr]">
       <Panel title="持仓明细" hint="读取原组合数据。可编辑份额与单位成本，市值及盈亏优先采用当日估值；基金公司公布当日正式净值后自动切换。">
