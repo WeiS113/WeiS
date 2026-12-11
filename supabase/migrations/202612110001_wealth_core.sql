@@ -9,6 +9,7 @@ create table if not exists public.wealth_assets (
   asset_type text not null check (asset_type in ('cash','deposit','fund','stock','etf','bond','gold','overseas','crypto','liability','other')),
   ticker text,
   currency text not null default 'CNY',
+  fx_to_cny numeric(18,8) not null default 1 check (fx_to_cny > 0),
   current_price numeric(24,8) not null default 0 check (current_price >= 0),
   price_source text not null default 'manual',
   price_as_of timestamptz,
@@ -30,6 +31,7 @@ create table if not exists public.wealth_transactions (
   unit_price numeric(24,8) not null default 0,
   amount numeric(24,2) not null default 0,
   fee numeric(24,2) not null default 0,
+  fx_rate numeric(18,8) not null default 1 check (fx_rate > 0),
   note text,
   created_at timestamptz not null default now(),
   check (quantity >= 0 and unit_price >= 0 and amount >= 0 and fee >= 0)
@@ -44,6 +46,7 @@ create table if not exists public.wealth_price_history (
   price_date date not null,
   price numeric(24,8) not null check (price >= 0),
   currency text not null default 'CNY',
+  fx_to_cny numeric(18,8) not null default 1 check (fx_to_cny > 0),
   source text not null,
   created_at timestamptz not null default now(),
   unique(asset_id, price_date, source)
