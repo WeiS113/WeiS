@@ -8,6 +8,8 @@ on:
       - "app/api/finance/**"
       - "app/api/cron/**"
       - "docs/wealth-scheduled-valuation.md"
+      - "app/api/cron/**"
+      - "docs/wealth-scheduled-valuation.md"
       - "vercel.json"
       - "app/page.tsx"
       - "app/layout.tsx"
@@ -25,6 +27,8 @@ on:
     paths:
       - "app/finance/**"
       - "app/api/finance/**"
+      - "app/api/cron/**"
+      - "docs/wealth-scheduled-valuation.md"
       - "vercel.json"
       - "app/page.tsx"
       - "app/layout.tsx"
