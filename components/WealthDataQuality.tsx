@@ -10,7 +10,7 @@ type Asset = {
 };
 type Tx = {
   id: string; asset_id: string; transaction_type: string; trade_date: string;
-  quantity: number; amount: number; fx_rate: number;
+  quantity: number; amount: number; fee: number; fx_rate: number; note: string | null;
 };
 type Check = { level: "error" | "warning" | "info"; title: string; detail: string; assetId?: string };
 const num = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
@@ -81,7 +81,7 @@ export default function WealthDataQuality({ userId, assets, transactions, refres
     const settlementGroups=new Map<string,{primary:Tx[];cash:Tx[]}>();
     for(const tx of sorted){const meta=settlementMeta(tx.note);if(!meta)continue;const group=settlementGroups.get(meta.groupId)??{primary:[],cash:[]};group[meta.leg==="PRIMARY"?"primary":"cash"].push(tx);settlementGroups.set(meta.groupId,group);}
     for(const [groupId,group] of settlementGroups){if(group.primary.length!==1||group.cash.length!==1)result.push({level:"error",title:"现金结算分录不完整",detail:"关联组 "+groupId.slice(0,8)+" 缺少唯一的主交易或现金分录。"});else if(byId.get(group.cash[0].asset_id)?.asset_type!=="cash")result.push({level:"error",title:"结算账户类别错误",detail:"关联组 "+groupId.slice(0,8)+" 的结算分录没有记入现金账户。"});}
-    for(const tx of transactions){const asset=byId.get(tx.asset_id);if(!asset||settlementMeta(tx.note))continue;if(asset.asset_type!=="cash"&&["BUY","SELL","INCOME","FEE"].includes(tx.transaction_type))result.push({level:"warning",title:"历史交易缺少现金结算",detail:asset.name+" 在 "+tx.trade_date+" 的 "+tx.transaction_type+" 记录没有关联现金结算分录；请核对历史现金余额。",assetId:asset.id});}
+    for(const tx of transactions){const asset=byId.get(tx.asset_id);if(!asset||settlementMeta(tx.note))continue;if(asset.asset_type!=="cash"&&["BUY","SELL","INCOME","FEE"].includes(tx.transaction_type)&&!String(tx.note??"").startsWith("期初"))result.push({level:"warning",title:"历史交易缺少现金结算",detail:asset.name+" 在 "+tx.trade_date+" 的 "+tx.transaction_type+" 记录没有关联现金结算分录；请核对历史现金余额。",assetId:asset.id});}
     const quantityByAsset = new Map<string, number>();
     for (const tx of sorted) {
       const asset = byId.get(tx.asset_id);
