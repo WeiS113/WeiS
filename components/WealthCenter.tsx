@@ -180,36 +180,6 @@ export default function WealthCenter(){
   setRefreshing(false);setMessage("行情更新完成："+updated+" 项成功，"+failed+" 项失败。未能取得有效报价的资产不会被覆盖。");await load();
  }
 
- async function importLegacy(){
-  if(!userId)return;
-  setSaving(true);setMessage("");
-  let codes:string[]=[],names:Record<string,string>={},holdings:Record<string,{quantity:number;cost:number}>={};
-  try{
-   const {data}=await supabase.from("finance_portfolios").select("codes,names,holdings").eq("user_id",userId).maybeSingle();
-   if(data){codes=Array.isArray(data.codes)?data.codes:[];names=data.names??{};holdings=data.holdings??{};}
-  }catch{}
-  try{
-   const backup=JSON.parse(localStorage.getItem("weis-finance-portfolio-backup-v1")||"null");
-   const oldCodes=JSON.parse(localStorage.getItem("weis-finance-portfolio-v2")||"null")||backup;
-   const oldHoldings=JSON.parse(localStorage.getItem("weis-finance-holdings")||"null")||backup?.holdings||{};
-   if(Array.isArray(oldCodes?.codes))codes=[...new Set([...codes,...oldCodes.codes])];
-   names={...names,...(oldCodes?.names??{})};holdings={...holdings,...oldHoldings};
-  }catch{}
-  let imported=0,skipped=0;
-  for(const code of codes.filter(x=>/^\d{6}$/.test(x))){
-   const existing=assets.find(a=>a.ticker===code);
-   if(existing){skipped++;continue;}
-   const h=holdings[code],quantity=n(h?.quantity),unitCost=n(h?.cost);
-   const {data:asset,error}=await supabase.from("wealth_assets").insert({user_id:userId,name:names[code]||code,asset_type:"fund",ticker:code,currency:"CNY",fx_to_cny:1,current_price:unitCost,price_source:"legacy-import",price_as_of:null,notes:"从旧版基金持仓导入；请核对成本字段含义"}).select("*").single();
-   if(error||!asset){skipped++;continue;}
-   if(quantity>0){
-    const {error:txError}=await supabase.from("wealth_transactions").insert({user_id:userId,asset_id:asset.id,transaction_type:"BUY",trade_date:dateToday(),quantity,unit_price:unitCost,amount:quantity*unitCost,fee:0,fx_rate:1,note:"旧版持仓迁移；成本口径待用户核对"});
-    if(txError){await supabase.from("wealth_assets").delete().eq("id",asset.id).eq("user_id",userId);skipped++;continue;}
-   }
-   imported++;
-  }
-  setSaving(false);setMessage("旧持仓迁移完成："+imported+" 项导入，"+skipped+" 项跳过。原始旧数据未删除。请重点核对旧版成本字段是否为单位成本。");await load();
- }
 
  async function updateManualPrice(asset:Asset){
   const raw=priceDrafts[asset.id]??String(asset.current_price);const price=Number(raw);
@@ -230,9 +200,24 @@ export default function WealthCenter(){
   setMessage(error?"快照保存失败："+error.message:"今日资产快照已保存（数据状态："+snapshotPayload.data_status+"）。");
  }
 
+ const autoQuoteDay=useRef("");
+ const autoQuoteReady=useRef(false);
+ const [quoteCycle,setQuoteCycle]=useState(0);
  const autoSnapshotDay=useRef("");
  useEffect(()=>{
   if(loading||!dbReady||!userId||assets.every(a=>a.archived))return;
+  const day=dateToday();
+  if(autoQuoteDay.current===day)return;
+  autoQuoteDay.current=day;
+  void (async()=>{
+   await refreshQuotes();
+   autoQuoteReady.current=true;
+   setQuoteCycle(v=>v+1);
+  })();
+ },[loading,dbReady,userId,assets]);
+
+ useEffect(()=>{
+  if(loading||!dbReady||!userId||assets.every(a=>a.archived)||!autoQuoteReady.current)return;
   const day=dateToday();
   if(autoSnapshotDay.current===day)return;
   autoSnapshotDay.current=day;
@@ -244,20 +229,25 @@ export default function WealthCenter(){
    if(active&&!saveError){setSnapshotVersion(v=>v+1);setMessage("已自动保存今日资产快照（数据状态："+snapshotPayload.data_status+"）。");}
   })();
   return ()=>{active=false;};
- },[loading,dbReady,userId,assets,snapshotPayload]);
+ },[loading,dbReady,userId,assets,snapshotPayload,quoteCycle]);
 
  if(loading)return <main className="min-h-screen bg-[#f5f7fb] p-8 text-sm text-slate-500">正在加载个人资产账本…</main>;
  return <main className="min-h-screen bg-[#f5f7fb] text-slate-800">
   <div className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8">
    <header className="flex flex-wrap items-start justify-between gap-4">
     <div><p className="text-[10px] font-bold tracking-[.24em] text-rose-500">WEIS · PRIVATE WEALTH</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">个人财富管理</h1><p className="mt-2 text-sm text-slate-500">以真实资产、交易流水和可核验估值为基础的投资管理终端</p></div>
-    <div className="flex flex-wrap gap-2"><button className={btn+" border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={()=>void importLegacy()} disabled={saving||!dbReady}>导入旧版基金持仓</button><button className={btn+" bg-slate-900 text-white hover:bg-slate-700"} onClick={()=>void refreshQuotes()} disabled={refreshing||!dbReady}>{refreshing?"更新行情中…":"更新可用行情"}</button></div>
+    <div className="flex flex-wrap gap-2"><button className={btn+" bg-slate-900 text-white hover:bg-slate-700"} onClick={()=>void refreshQuotes()} disabled={refreshing||!dbReady}>{refreshing?"更新行情中…":"更新可用行情"}</button></div>
    </header>
    {!dbReady&&<div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{message}</div>}
    {message&&dbReady&&<div role="status" className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">{message}</div>}
    <nav className="mt-6 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1">{([{id:"overview",label:"资产总览"},{id:"assets",label:"资产明细"},{id:"ledger",label:"交易账本"},{id:"analysis",label:"配置与风险"}] as const).map(x=><button key={x.id} onClick={()=>setTab(x.id)} className={"whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold transition "+(tab===x.id?"bg-[#C45B68] text-white":"text-slate-500 hover:bg-slate-50 hover:text-slate-900")}>{x.label}</button>)}</nav>
    {tab==="overview"&&<>
     <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Stat label="资产总市值" value={money(total)} note={positions.length+" 项有效资产"}/><Stat label="负债余额" value={money(liabilities)} note="贷款及其他负债"/><Stat label="净资产" value={money(netWorth)} note="总资产减去负债" positive={netWorth>=0}/><Stat label="累计投资损益" value={money(totalPnl)} note={"收益率 "+pct(returnPct)+" · 成本 "+money(cost)} positive={totalPnl>=0}/></section>
+    <section className={card+" mt-4"}>
+     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">每日估值</h2><p className="mt-1 text-xs text-slate-400">进入财富中心后自动尝试更新基金、股票及 ETF 报价，并保存当日净资产快照</p></div><span className="rounded-full bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">{refreshing?"正在更新行情": "估值日期 "+dateToday()}</span></div>
+     <div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">今日总资产估值</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{money(total)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">可自动查询的市场资产</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{assets.filter(a=>!a.archived&&a.ticker&&["fund","stock","etf"].includes(a.asset_type)).length} 项</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">有估值时间的资产</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{assets.filter(a=>!a.archived&&a.price_as_of).length}/{assets.filter(a=>!a.archived).length} 项</p></div></div>
+     <p className="mt-3 text-xs leading-5 text-slate-500">自动行情仅覆盖填写了有效代码的场外基金、股票及 ETF；银行存款、现金、债券、黄金、海外及其他资产需手动维护价格/汇率。基金净值以公开披露的最新净值为准，非实时盘中估值。行情更新完成后会保存今日快照。</p>
+    </section>
     <section className="mt-5 grid gap-4 xl:grid-cols-[1.4fr_1fr]"><div className={card}><div className="flex items-center justify-between"><div><h2 className="font-semibold text-slate-900">资产配置</h2><p className="mt-1 text-xs text-slate-400">按当前估值计算；没有报价的资产可能低估总资产</p></div><button className="text-xs font-semibold text-rose-600" onClick={()=>setTab("analysis")}>查看风险分析 →</button></div>{allocation.length? <div className="mt-5 space-y-4">{allocation.map(x=><div key={x.label}><div className="mb-1.5 flex justify-between text-sm"><span className="font-medium text-slate-700">{x.label}</span><span className="tabular-nums text-slate-600">{money(x.value)} · {x.weight.toFixed(1)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#C45B68]" style={{width:x.weight+"%"}}/></div></div>)}</div>:<div className="py-12 text-center text-sm text-slate-400">还没有资产记录。先添加你的第一项资产。</div>}</div>
      <div className={card}><h2 className="font-semibold text-slate-900">最近交易</h2><p className="mt-1 text-xs text-slate-400">所有资产变动都应进入账本</p><div className="mt-3 divide-y divide-slate-100">{recent.length?recent.map(t=><div key={t.id} className="flex items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium text-slate-800">{assets.find(a=>a.id===t.asset_id)?.name??"资产"}</p><p className="mt-1 text-xs text-slate-400">{TX_TYPES.find(x=>x.value===t.transaction_type)?.label} · {t.trade_date}</p></div><p className="text-sm font-semibold tabular-nums text-slate-700">{money(t.amount)}</p></div>):<p className="py-10 text-center text-sm text-slate-400">暂无交易记录</p>}</div><button onClick={()=>{setTab("ledger");setShowTxForm(true);}} className="mt-2 w-full rounded-lg bg-slate-50 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100">记一笔交易</button></div>
     </section>
