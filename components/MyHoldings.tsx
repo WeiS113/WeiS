@@ -132,17 +132,18 @@ export default function MyHoldings() {
     if (!portfolio.codes.length) { setQuotes({}); return; }
     setLoading(true);
     try {
-      const [estimateResponse, ...officialResponses] = await Promise.all([
+      const [estimateResponse, officialResponse] = await Promise.all([
         fetch("/api/finance/estimate?codes=" + portfolio.codes.join(","), { cache: "no-store" }).catch(() => null),
-        ...portfolio.codes.map(c => fetch("/api/finance/quote?kind=fund&code=" + c, { cache: "no-store" }).catch(() => null)),
+        fetch("/api/finance/quotes?codes=" + portfolio.codes.join(","), { cache: "no-store" }).catch(() => null),
       ]);
       const estimatePayload = estimateResponse?.ok ? await estimateResponse.json().catch(() => null) : null;
+      const officialPayload = officialResponse?.ok ? await officialResponse.json().catch(() => null) : null;
       const estimates = new Map<string, any>();
       for (const item of (Array.isArray(estimatePayload?.estimates) ? estimatePayload.estimates : [])) estimates.set(String(item.code), item);
-      const official = await Promise.all(officialResponses.map(async (response, index) => {
-        if (!response?.ok) return null;
-        try { return await response.json() as Quote; } catch { return null; }
-      }));
+      const official = new Map<string, Quote>();
+      for (const item of (Array.isArray(officialPayload?.quotes) ? officialPayload.quotes : [])) {
+        if (item && typeof item.code === "string") official.set(item.code, item as Quote);
+      }
       const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
       const dateOf = (value: unknown) => typeof value === "string" ? value.replaceAll("/", "-").slice(0, 10) : "";
       const next: Record<string, Quote> = {};
