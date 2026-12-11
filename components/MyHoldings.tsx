@@ -149,7 +149,7 @@ export default function MyHoldings() {
       const next: Record<string, Quote> = {};
       portfolio.codes.forEach((c, index) => {
         const e = estimates.get(c);
-        const officialQuote = official[index];
+        const officialQuote = official.get(c);
         const officialIsToday = dateOf(officialQuote?.time) === today && officialQuote?.price != null;
         const estimateIsToday = dateOf(e?.time) === today && e?.estimatedNav != null && Number.isFinite(Number(e.estimatedNav)) && Number(e.estimatedNav) > 0 && e?.change != null && Number.isFinite(Number(e.change));
         // Once the fund company has published today's official NAV, it takes precedence.
