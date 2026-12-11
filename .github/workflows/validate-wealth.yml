@@ -22,6 +22,7 @@ on:
       - "app/page.tsx"
       - "app/layout.tsx"
       - "components/WealthCenter.tsx"
+      - "components/WealthAnalytics.tsx"
       - "components/MyHoldings.tsx"
       - "lib/supabase.ts"
       - "supabase/migrations/**"
