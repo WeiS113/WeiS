@@ -30,7 +30,7 @@ async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T) => Pr
 
 export async function GET(request: NextRequest) {
   const raw = request.nextUrl.searchParams.get("codes") ?? "";
-  const codes = [...new Set(raw.split(",").map(value => value.trim()).filter(value => /^\\d{6}$/.test(value)))].slice(0, 50);
+  const codes = [...new Set(raw.split(",").map(value => value.trim()).filter(value => /^\d{6}$/.test(value)))].slice(0, 50);
   if (!codes.length) {
     return NextResponse.json({ error: "请提供有效的基金代码列表" }, { status: 400 });
   }
