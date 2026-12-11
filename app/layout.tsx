@@ -5,7 +5,7 @@ import AuthGuard from "../components/AuthGuard";
 import RealtimeSync from "../components/RealtimeSync";
 
 export const metadata: Metadata = {
-  title: "WeiS Space",
+  title: "WeiS-Space · Personal Wealth & Research",
   description:
     "WeiS's personal cloud space",
 };
