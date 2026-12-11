@@ -1,0 +1,46 @@
+name: Validate WeiS Wealth
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/finance/**"
+      - "app/page.tsx"
+      - "app/layout.tsx"
+      - "components/WealthCenter.tsx"
+      - "lib/supabase.ts"
+      - "supabase/migrations/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/validate-wealth.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/finance/**"
+      - "app/page.tsx"
+      - "app/layout.tsx"
+      - "components/WealthCenter.tsx"
+      - "lib/supabase.ts"
+      - "supabase/migrations/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/validate-wealth.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build Next.js
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: build-only-placeholder-key
+        run: npm run build
