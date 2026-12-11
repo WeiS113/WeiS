@@ -166,7 +166,18 @@ export default function WealthCenter(){
   if(!userId||!txForm.asset_id){setMessage("请选择资产。");return;}
   const asset=assets.find(x=>x.id===txForm.asset_id&&!x.archived);if(!asset){setMessage("所选资产不存在或已归档，请重新选择。");return;}
   const q=n(txForm.quantity),price=n(txForm.unit_price),amount=txForm.amount.trim()===""?q*price:n(txForm.amount),fee=n(txForm.fee),type=txForm.transaction_type;
-  const external=type==="CASH_IN"||type==="CASH_OUT",isCash=asset.asset_type==="cash",held=positions.find(p=>p.asset.id===asset.id)?.quantity??0;
+  const external=type==="CASH_IN"||type==="CASH_OUT",isCash=asset.asset_type==="cash";
+  const existing=editingTxId?transactions.find(x=>x.id===editingTxId):undefined;
+  const existingMeta=settlementMeta(existing?.note??null);
+  const existingPair=existingMeta?transactions.find(x=>{const m=settlementMeta(x.note);return m?.groupId===existingMeta.groupId&&m.leg==="CASH";}):undefined;
+  const balanceBefore=(assetId:string)=>{
+   const target=assets.find(x=>x.id===assetId);
+   if(!target)return 0;
+   const rows=transactions.filter(x=>x.asset_id===assetId&&x.id!==editingTxId&&x.id!==existingPair?.id&&
+    (x.trade_date<txForm.trade_date||(x.trade_date===txForm.trade_date&&(!existing?.created_at||(x.created_at??"")<=existing.created_at))));
+   return calculateAssetPosition(target,rows).quantity;
+  };
+  const held=balanceBefore(asset.id);
   if(["BUY","SELL","ADJUSTMENT"].includes(type)&&q<=0){setMessage("该交易类型需要填写大于 0 的数量。");return;}
   if((external||type==="INCOME"||type==="FEE")&&amount<=0){setMessage("资金流水、分红和费用必须填写大于 0 的金额。");return;}
   if(external&&!isCash){setMessage("外部资金转入/转出必须关联“现金”类别账户。");return;}
@@ -192,15 +203,12 @@ export default function WealthCenter(){
    else if(type==="INCOME"){cashCny=(amount-fee)*n(txForm.fx_rate);direction="in";}
    else{cashCny=(amount+fee)*n(txForm.fx_rate);direction="out";}
    if(cashCny<=0){setMessage("扣除费用后的结算金额必须大于 0。");return;}
-   const cashAmount=cashCny/cashFx,cashPosition=positions.find(p=>p.asset.id===cash.id);
-   if(direction==="out"&&cashAmount>(cashPosition?.quantity??0)+1e-8){setMessage("现金结算账户余额不足：需要 "+cashAmount.toFixed(2)+" "+cash.currency+"，当前余额 "+(cashPosition?.quantity??0).toFixed(2)+"。");return;}
-   const existing=editingTxId?transactions.find(x=>x.id===editingTxId):undefined,existingMeta=settlementMeta(existing?.note??null);
+   const cashAmount=cashCny/cashFx,cashBalance=balanceBefore(cash.id);
+   if(direction==="out"&&cashAmount>cashBalance+1e-8){setMessage("现金结算账户余额不足：需要 "+cashAmount.toFixed(2)+" "+cash.currency+"，交易日可用余额 "+cashBalance.toFixed(2)+"。");return;}
    groupId=existingMeta?.groupId??crypto.randomUUID();
-   const existingPair=existingMeta?transactions.find(x=>{const m=settlementMeta(x.note);return m?.groupId===existingMeta.groupId&&m.leg==="CASH";}):undefined;
    cashPayload={id:existingPair?.id??crypto.randomUUID(),user_id:userId,asset_id:cash.id,transaction_type:direction==="in"?"BUY":"SELL",trade_date:txForm.trade_date,quantity:cashAmount,unit_price:1,amount:cashAmount,fee:0,fx_rate:cashFx,note:SETTLEMENT_MARKER+groupId+":CASH]]",...(existingPair?.created_at?{created_at:existingPair.created_at}:{})};
   }
   setSaving(true);setMessage("");
-  const existing=editingTxId?transactions.find(x=>x.id===editingTxId):undefined,existingMeta=settlementMeta(existing?.note??null);
   const primaryNote=groupId?noteWithSettlement(txForm.note,groupId,"PRIMARY"):txForm.note.trim()||null;
   const primary={id:editingTxId??crypto.randomUUID(),user_id:userId,asset_id:asset.id,transaction_type:type,trade_date:txForm.trade_date,quantity:q,unit_price:price,amount,fee,fx_rate:n(txForm.fx_rate),note:primaryNote,...(existing?.created_at?{created_at:existing.created_at}:{})};
   let failure:string|null=null;
