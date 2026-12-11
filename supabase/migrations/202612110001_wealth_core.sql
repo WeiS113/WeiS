@@ -71,6 +71,16 @@ create table if not exists public.wealth_daily_snapshots (
 );
 create index if not exists wealth_daily_snapshots_user_date_idx on public.wealth_daily_snapshots(user_id, snapshot_date desc);
 
+-- Idempotent compatibility for a partially applied earlier draft of this migration.
+alter table public.wealth_assets add column if not exists fx_to_cny numeric(18,8) not null default 1 check (fx_to_cny > 0);
+alter table public.wealth_assets drop constraint if exists wealth_assets_asset_type_check;
+alter table public.wealth_assets add constraint wealth_assets_asset_type_check
+  check (asset_type in ('cash','deposit','fund','stock','etf','bond','gold','overseas','crypto','liability','other'));
+alter table public.wealth_transactions add column if not exists fx_rate numeric(18,8) not null default 1 check (fx_rate > 0);
+alter table public.wealth_price_history add column if not exists fx_to_cny numeric(18,8) not null default 1 check (fx_to_cny > 0);
+alter table public.wealth_daily_snapshots add column if not exists liabilities numeric(24,2) not null default 0;
+alter table public.wealth_daily_snapshots add column if not exists net_worth numeric(24,2) not null default 0;
+
 alter table public.wealth_assets enable row level security;
 alter table public.wealth_transactions enable row level security;
 alter table public.wealth_price_history enable row level security;
