@@ -15,7 +15,8 @@ type Snapshot = { date: string; value: number };
 type Profile = { horizonYears: number; maxDrawdown: number; monthlyExpense: number; emergencyMonths: number; monthlyContribution: number; liabilities: number; rebalanceBand: number };
 type Assumptions = { bear: number; base: number; bull: number; inflation: number; fee: number };
 type WealthData = { assets: Asset[]; transactions: Tx[]; goals: Goal[]; targets: Record<AssetClass, number>; profile: Profile; assumptions: Assumptions; snapshots: Snapshot[]; updatedAt: string };
-type Tab = "overview" | "allocation" | "compound" | "goals" | "transactions" | "risk";
+type Tab = "overview" | "portfolio" | "planning" | "transactions" | "risk";
+type PlanningView = "compound" | "goals";
 type FundHolding = { quantity?: number | string; cost?: number | string };
 type FundPortfolio = { codes?: string[]; names?: Record<string, string>; holdings?: Record<string, FundHolding> };
 type FundCatalogItem = { code: string; name: string; type: string };
@@ -145,6 +146,7 @@ export default function WealthManager() {
   const [ready, setReady] = useState(false);
   const [cloudNote, setCloudNote] = useState("正在加载资产数据…");
   const [tab, setTab] = useState<Tab>("overview");
+  const [planningView, setPlanningView] = useState<PlanningView>("compound");
   const [assetName, setAssetName] = useState("");
   const [assetCode, setAssetCode] = useState("");
   const [assetCategory, setAssetCategory] = useState<AssetClass>("domesticEquity");
@@ -430,8 +432,8 @@ export default function WealthManager() {
     return { ...r, contribution: amount };
   });
   const tabItems: { id: Tab; label: string }[] = [
-    { id: "overview", label: "资产总览" }, { id: "allocation", label: "智能配置" }, { id: "compound", label: "复利引擎" },
-    { id: "goals", label: "财务目标" }, { id: "transactions", label: "交易流水" }, { id: "risk", label: "风险诊断" },
+    { id: "overview", label: "资产总览" }, { id: "portfolio", label: "资产与配置" }, { id: "planning", label: "投资规划" },
+    { id: "transactions", label: "交易流水" }, { id: "risk", label: "风险诊断" },
   ];
 
   function exportBackup() {
@@ -458,17 +460,17 @@ export default function WealthManager() {
   return (
     <main className="min-h-screen bg-[#f4f6fa] px-3 py-5 text-slate-800 sm:px-6 sm:py-8">
       <div className="mx-auto max-w-[1500px]">
-        <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-[10px] font-bold tracking-[.24em] text-indigo-500">WEIS / PERSONAL WEALTH SYSTEM</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">个人财富管理中心</h1>
-            <p className="mt-1 text-xs text-slate-500">资产配置 · 现金流 · 风险控制 · 长期复利</p>
+            <p className="text-[10px] font-bold tracking-[.24em] text-indigo-500">WEIS / PERSONAL WEALTH</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">个人财富管理</h1>
+            <p className="mt-1 text-xs text-slate-500">先看全局，再管理资产、规划目标和检查风险。</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-white px-3 py-2 text-[11px] text-slate-500 shadow-sm">{cloudNote}</span>
+            <span className="rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500 shadow-sm">{cloudNote}</span>
             <button className={btn + " border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={exportBackup}>导出备份</button>
             <label className={btn + " cursor-pointer border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}>导入备份<input className="hidden" type="file" accept="application/json,.json" onChange={e => void importBackup(e.target.files?.[0])}/></label>
-            <Link href="/finance/markets" className={btn + " bg-slate-900 text-white hover:bg-slate-700"}>市场与基金研究 ↗</Link>
+            <Link href="/finance/markets" className={btn + " bg-slate-900 text-white hover:bg-slate-700"}>基金研究 ↗</Link>
           </div>
         </header>
 
@@ -479,24 +481,38 @@ export default function WealthManager() {
         {message && <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-xs text-indigo-800"><span>{message}</span><button onClick={() => setMessage("")} aria-label="关闭">×</button></div>}
 
         {tab === "overview" && <>
+          <section className="mb-5 overflow-hidden rounded-3xl bg-slate-950 p-5 text-white shadow-lg shadow-slate-900/10 sm:p-7">
+            <div className="flex flex-wrap items-end justify-between gap-5">
+              <div>
+                <p className="text-[10px] font-semibold tracking-[.24em] text-slate-400">TOTAL NET WORTH</p>
+                <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">{money(netWorth)}</p>
+                <p className="mt-2 text-xs text-slate-400">总资产 {money(totalAssets)} <span className="mx-1 text-slate-600">−</span> 负债 {money(data.profile.liabilities)}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => { setTab("portfolio"); setShowAssetForm(true); }} className="rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-100">+ 添加资产</button>
+                <button type="button" onClick={() => setTab("transactions")} className="rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15">记录流水</button>
+                <button type="button" onClick={() => { setTab("portfolio"); void importExistingFundHoldings(); }} className="rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15">同步基金</button>
+              </div>
+            </div>
+          </section>
           <section className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Metric label="净资产" value={money(netWorth)} detail={"总资产 " + money(totalAssets) + " · 负债 " + money(data.profile.liabilities)} />
             <Metric label="投资资产" value={money(invested)} detail="不含现金及货币类资产" />
-            <Metric label="累计收益估算" value={money(totalGain)} detail={"浮动 " + money(unrealized) + " · 已实现 " + money(realized)} tone={totalGain >= 0 ? "text-rose-600" : "text-emerald-600"} />
+            <Metric label="成本口径累计盈亏" value={money(totalGain)} detail={"浮动 " + money(unrealized) + " · 已实现 " + money(realized)} tone={totalGain >= 0 ? "text-rose-600" : "text-emerald-600"} />
             <Metric label="资金加权年化收益" value={pct(annualized)} detail={annualized == null ? "录入资金转入/转出流水后计算" : "根据外部现金流及当前总资产估算"} />
           </section>
           <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
             <section className={panel}>
-              <SectionTitle title="财富变化轨迹" note="按你访问并更新估值的日期记录快照；没有历史记录时不会伪造曲线。" />
+              <SectionTitle title="净资产变化" note="仅展示实际记录的估值快照；没有足够历史数据时不补造曲线。" />
               {data.snapshots.length < 2 ? <div className="grid h-48 place-items-center rounded-xl bg-slate-50 text-center text-xs leading-6 text-slate-400">目前历史快照不足。<br/>录入资产并持续更新估值后，这里会逐步形成财富曲线。</div> : <div className="pt-2"><svg viewBox="0 0 760 220" className="h-52 w-full" preserveAspectRatio="none"><path d={data.snapshots.slice(-60).map((s, i, arr) => (i ? "L" : "M") + (i / Math.max(1, arr.length - 1) * 740 + 10) + " " + (190 - (s.value - Math.min(...arr.map(x => x.value))) / Math.max(1, Math.max(...arr.map(x => x.value)) - Math.min(...arr.map(x => x.value))) * 160)).join(" ")} fill="none" stroke="#4f46e5" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/></svg><div className="flex justify-between text-[10px] text-slate-400"><span>{data.snapshots[Math.max(0, data.snapshots.length - 60)]?.date}</span><span>{data.snapshots.at(-1)?.date}</span></div></div>}
             </section>
             <section className={panel}>
-              <SectionTitle title="资产结构" note="按当前录入的市值计算，不自动推断未披露的基金底层持仓。" action={<button className="text-xs font-semibold text-indigo-600" onClick={() => setTab("allocation")}>配置诊断 →</button>} />
+              <SectionTitle title="资产结构" note="按当前录入的市值计算；基金底层资产尚未穿透。" action={<button className="text-xs font-semibold text-indigo-600" onClick={() => setTab("allocation")}>配置诊断 →</button>} />
               {totalAssets <= 0 ? <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">添加资产后显示你的真实资产结构。</p> : <div className="space-y-3">{allocationRows.filter(r => r.value > 0).sort((a,b) => b.value-a.value).map(r => <div key={r.key}><div className="mb-1 flex justify-between gap-2 text-xs"><span className="text-slate-600">{r.label}</span><span className="font-semibold tabular-nums">{r.actual.toFixed(1)}% · {money(r.value)}</span></div><Bar value={r.actual} color={r.color}/></div>)}</div>}
             </section>
           </div>
           <div className="mt-4 grid gap-4 lg:grid-cols-3">
-            <section className={panel}><p className="text-xs text-slate-500">应急资金覆盖</p><p className="mt-2 text-2xl font-semibold">{emergencyCoverage == null ? "待设置" : emergencyCoverage.toFixed(1) + " 个月"}</p><p className="mt-1 text-xs text-slate-400">{data.profile.monthlyExpense > 0 ? "目标 " + data.profile.emergencyMonths + " 个月 · 按现金资产和月支出估算" : "在风险画像中填写每月必要支出"}</p></section>
+            <section className={panel}><p className="text-xs text-slate-500">现金及货币类覆盖</p><p className="mt-2 text-2xl font-semibold">{emergencyCoverage == null ? "待设置" : emergencyCoverage.toFixed(1) + " 个月"}</p><p className="mt-1 text-xs text-slate-400">{data.profile.monthlyExpense > 0 ? "目标 " + data.profile.emergencyMonths + " 个月 · 按现金及货币类资产估算" : "在风险画像中填写每月必要支出"}</p></section>
             <section className={panel}><p className="text-xs text-slate-500">每月计划投入</p><p className="mt-2 text-2xl font-semibold">{money(data.profile.monthlyContribution)}</p><p className="mt-1 text-xs text-slate-400">用于复利测算及低配资产补足计划</p></section>
             <section className={panel}><p className="text-xs text-slate-500">配置完整度</p><p className="mt-2 text-2xl font-semibold">{targetTotal === 100 ? "已设置" : "待配置"}</p><p className="mt-1 text-xs text-slate-400">{targetTotal.toFixed(1)}% / 100% 目标权重</p></section>
           </div>
@@ -506,10 +522,10 @@ export default function WealthManager() {
           </section>
         </>}
 
-        {tab === "allocation" && <>
+        {tab === "portfolio" && <>
           <div className="grid gap-4 xl:grid-cols-[.85fr_1.15fr]">
             <section className={panel}>
-              <SectionTitle title="风险画像与配置草案" note="先明确投资期限和能承受的组合回撤，再生成可编辑的资产比例草案。" />
+              <SectionTitle title="风险画像与配置草案" note="先设定投资期限、可接受回撤和现金需求，再生成可编辑的配置起点。" />
               <div className="grid grid-cols-2 gap-3">
                 <label className="text-xs text-slate-500">投资期限（年）<input className={cx + " mt-1"} type="number" min="1" max="80" value={data.profile.horizonYears} onChange={e => update(p => ({ ...p, profile: { ...p.profile, horizonYears: Math.max(1, number(e.target.value)) } }))}/></label>
                 <label className="text-xs text-slate-500">可接受最大回撤（%）<input className={cx + " mt-1"} type="number" min="1" max="90" value={data.profile.maxDrawdown} onChange={e => update(p => ({ ...p, profile: { ...p.profile, maxDrawdown: Math.max(1, Math.min(90, number(e.target.value))) } }))}/></label>
@@ -522,18 +538,18 @@ export default function WealthManager() {
               <p className="mt-3 rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">规则说明：系统根据期限区间和最大可接受回撤设定权益资产上限，再将权益分为国内与海外、预留现金和黄金比例，其余分配给债券。此规则是透明的规划起点，不代表最优组合，也不替代个人判断。</p>
             </section>
             <section className={panel}>
-              <SectionTitle title="目标配置 vs 当前配置" note="可以直接修改目标比例。目标比例合计必须为100%，才会计算再平衡方案。" action={<span className={"rounded-full px-3 py-1 text-xs font-semibold " + (Math.abs(targetTotal - 100) < .01 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>{targetTotal.toFixed(1)}% / 100%</span>}/>
+              <SectionTitle title="目标配置与实际配置" note="可以直接修改目标比例。目标比例合计为100%后，才计算再平衡方案。" action={<span className={"rounded-full px-3 py-1 text-xs font-semibold " + (Math.abs(targetTotal - 100) < .01 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>{targetTotal.toFixed(1)}% / 100%</span>}/>
               <div className="space-y-3">{allocationRows.map(r => <div key={r.key} className="grid grid-cols-[1fr_76px] items-center gap-3"><div><div className="mb-1 flex justify-between gap-2 text-xs"><span className="font-semibold text-slate-700">{r.label}</span><span className="text-slate-400">实际 {r.actual.toFixed(1)}%</span></div><Bar value={r.actual} color={r.color}/><div className="mt-1 text-[10px] text-slate-400">目标 {r.target.toFixed(1)}% · {money(r.gap)} {r.gap >= 0 ? "待补足" : "超配"}</div></div><label className="text-[10px] text-slate-400">目标比例<input className={cx + " mt-1 px-2 py-2 text-center"} type="number" min="0" max="100" step="0.5" value={r.target} onChange={e => setTarget(r.key, e.target.value)}/></label></div>)}</div>
               <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-xs text-slate-500">偏离预警阈值（百分点）<input className={cx + " mt-1"} type="number" min="1" max="30" value={data.profile.rebalanceBand} onChange={e => update(p => ({ ...p, profile: { ...p.profile, rebalanceBand: Math.max(1, number(e.target.value)) } }))}/></label><div className="rounded-xl bg-slate-50 p-3 text-xs"><p className="text-slate-400">再平衡状态</p><p className="mt-1 font-semibold">{targetTotal === 100 ? (allocationRows.some(r => Math.abs(r.drift) >= data.profile.rebalanceBand) ? "存在明显偏离" : "组合在预警范围内") : "请先完成目标配置"}</p></div></div>
             </section>
           </div>
           <section className={panel + " mt-4"}>
-            <SectionTitle title="可执行的资金调整方案" note="优先使用新增资金补足低配资产；同时展示回到目标比例所需买入/卖出的估算金额。实际操作前应考虑费用、税务、流动性和产品限制。"/>
+            <SectionTitle title="再平衡与新增资金方案" note="优先用新增资金补足低配类别，并展示回到目标比例的估算差额；系统不会自动下单。"/>
             {targetTotal !== 100 || totalAssets <= 0 ? <p className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-400">录入资产并将目标比例设置为100%后，系统才会计算调整金额。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b text-slate-400"><th className="py-3">资产类别</th><th>当前金额</th><th>目标金额</th><th>偏离</th><th>回到目标需调整</th><th>下月新增资金建议</th></tr></thead><tbody>{allocationRows.map(r => <tr key={r.key} className="border-b border-slate-100"><td className="py-3 font-semibold">{r.label}</td><td>{money(r.value)}</td><td>{money(r.targetValue)}</td><td className={r.drift > 0 ? "text-rose-600" : "text-emerald-600"}>{pct(r.drift)}</td><td className={r.gap >= 0 ? "text-emerald-700" : "text-rose-600"}>{r.gap >= 0 ? "买入 " : "减少 "}{money(Math.abs(r.gap))}</td><td className="font-semibold text-indigo-700">{money(contributionPlan.find(x => x.key === r.key)?.contribution || 0)}</td></tr>)}</tbody></table></div>}
             <p className="mt-3 text-[11px] leading-5 text-slate-400">新增资金分配按各类别目标金额缺口的比例计算；若没有缺口，则按目标权重分配。系统不自动下单，也不会因短期涨跌擅自改变你的目标比例。</p>
           </section>
           <section className={panel + " mt-4"}>
-            <SectionTitle title="资产录入与估值" note="支持现金、债券、国内权益、海外权益、黄金、房地产及其他资产。当前市值可手动更新；代码仅作为识别备注。"/>
+            <SectionTitle title="资产台账与估值" note="集中管理现金、债券、国内外权益、黄金、房地产及其他资产。市值和成本需要按实际情况更新。"/>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">当前资产 {data.assets.length} 项 · 合计 {money(totalAssets)}</p><div className="flex flex-wrap gap-2"><button onClick={() => void importExistingFundHoldings()} disabled={fundImporting} className={btn + " border border-indigo-200 bg-indigo-50 text-indigo-700"}>{fundImporting ? "正在同步…" : "同步原基金持仓"}</button><button onClick={() => setShowAssetForm(v => !v)} className={btn + " bg-slate-900 text-white"}>{showAssetForm ? "收起表单" : "+ 添加资产"}</button></div></div>
             {fundImportNote && <p role="status" className="mb-3 rounded-xl bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-800">{fundImportNote}</p>}
             {showAssetForm && <div className="mb-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs text-slate-500">资产名称<input className={cx + " mt-1"} value={assetName} onChange={e => setAssetName(e.target.value)} placeholder="例如：沪深300ETF"/></label><label className="text-xs text-slate-500">代码/标识<input className={cx + " mt-1"} value={assetCode} onChange={e => setAssetCode(e.target.value)} placeholder="可选"/></label><label className="text-xs text-slate-500">资产类别<select className={cx + " mt-1"} value={assetCategory} onChange={e => setAssetCategory(e.target.value as AssetClass)}>{categories.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label><label className="text-xs text-slate-500">当前市值（元）<input className={cx + " mt-1"} type="number" min="0" value={assetValue} onChange={e => setAssetValue(e.target.value)} placeholder="0"/></label><label className="text-xs text-slate-500">持仓剩余成本（元）<input className={cx + " mt-1"} type="number" min="0" value={assetCost} onChange={e => setAssetCost(e.target.value)} placeholder="0"/></label><label className="text-xs text-slate-500 sm:col-span-2">备注<input className={cx + " mt-1"} value={assetNote} onChange={e => setAssetNote(e.target.value)} placeholder="账户、币种或估值来源"/></label><div className="flex items-end"><button onClick={addAsset} className={btn + " w-full bg-indigo-600 text-white"}>保存资产</button></div></div>}
@@ -541,9 +557,17 @@ export default function WealthManager() {
           </section>
         </>}
 
-        {tab === "compound" && <>
+        {tab === "planning" && <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+            <div className="flex gap-1">
+              <button type="button" onClick={() => setPlanningView("compound")} className={"rounded-xl px-4 py-2.5 text-xs font-semibold transition " + (planningView === "compound" ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100")}>长期复利测算</button>
+              <button type="button" onClick={() => setPlanningView("goals")} className={"rounded-xl px-4 py-2.5 text-xs font-semibold transition " + (planningView === "goals" ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100")}>财务目标管理</button>
+            </div>
+            <p className="px-3 text-[11px] text-slate-400">把当前资产转化为长期规划，而不是单独看收益数字。</p>
+          </div>
+                  {planningView === "compound" && <>
           <section className={panel}>
-            <SectionTitle title="长期复利模拟器" note="以当前非现金投资资产作为初始本金，可调整每月投入、年限、收益假设、费用和通胀。月末投入，按月复利计算。"/>
+            <SectionTitle title="长期复利模拟" note="以当前非现金投资资产作为初始本金，比较不同收益假设下的长期结果。月末投入，按月复利计算。"/>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="text-xs text-slate-500">模拟年限<input className={cx + " mt-1"} type="number" min="1" max="80" value={compoundYears} onChange={e => setCompoundYears(e.target.value)}/></label>
               <label className="text-xs text-slate-500">每月投入（元）<input className={cx + " mt-1"} type="number" min="0" value={compoundMonthly} onChange={e => setCompoundMonthly(e.target.value)}/></label>
@@ -552,7 +576,7 @@ export default function WealthManager() {
             <div className="mt-5 grid gap-3 sm:grid-cols-5">{([{key:"bear",label:"谨慎年化假设"},{key:"base",label:"基准年化假设"},{key:"bull",label:"乐观年化假设"},{key:"fee",label:"年费率假设"},{key:"inflation",label:"年通胀假设"}] as const).map(item => <label key={item.key} className="text-xs text-slate-500">{item.label}（%）<input className={cx + " mt-1"} type="number" step="0.1" value={data.assumptions[item.key]} onChange={e => update(p => ({ ...p, assumptions: { ...p.assumptions, [item.key]: number(e.target.value) } }))}/></label>)}</div>
           </section>
           <section className={panel + " mt-4"}>
-            <SectionTitle title="不同情景下的财富结果" note="均为假设测算，不是收益预测或承诺；实际回报可能低于谨慎情景，也可能发生本金损失。"/>
+            <SectionTitle title="不同情景下的测算结果" note="仅用于理解假设变化对长期结果的影响，不是收益预测或承诺；实际可能发生本金损失。"/>
             <div className="grid gap-3 lg:grid-cols-3">{scenarios.map(s => <div key={s.key} className="rounded-2xl border border-slate-200 p-4"><p className="text-xs font-semibold text-slate-500">{s.label} · 假设年化 {data.assumptions[s.key]}%</p><p className="mt-3 text-2xl font-bold tabular-nums" style={{ color: s.color }}>{money(s.fv)}</p><p className="mt-1 text-xs text-slate-400">扣除通胀后的购买力 {money(s.real)}</p><div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs"><div className="flex justify-between"><span className="text-slate-400">累计投入</span><b>{money(s.contributions)}</b></div><div className="flex justify-between"><span className="text-slate-400">投资收益</span><b>{money(s.earnings)}</b></div><div className="flex justify-between"><span className="text-slate-400">扣费后年化假设</span><b>{pct(s.netAnnual)}</b></div></div><Bar value={s.fv > 0 ? s.contributions / s.fv * 100 : 0} color={s.color}/><p className="mt-1 text-[10px] text-slate-400">本金占终值比例（其余为收益）</p></div>)}</div>
             <div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold text-slate-700">复利结果拆解 · 基准情景</p><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4"><div><p className="text-[11px] text-slate-400">未来名义资产</p><p className="mt-1 font-semibold">{money(baseProjection.fv)}</p></div><div><p className="text-[11px] text-slate-400">累计投入本金</p><p className="mt-1 font-semibold">{money(baseProjection.contributions)}</p></div><div><p className="text-[11px] text-slate-400">复利收益</p><p className="mt-1 font-semibold text-rose-600">{money(baseProjection.earnings)}</p></div><div><p className="text-[11px] text-slate-400">通胀后购买力</p><p className="mt-1 font-semibold">{money(baseProjection.real)}</p></div></div></div>
           </section>
@@ -561,8 +585,7 @@ export default function WealthManager() {
             <p className="text-sm text-slate-600">当前年费率假设为 <b>{data.assumptions.fee}%</b>。在长期复利中，持续费用会反复减少可继续产生收益的本金。</p>
           </section>
         </>}
-
-        {tab === "goals" && <>
+                  {planningView === "goals" && <>
           <section className={panel}>
             <SectionTitle title="财务目标管理" note="把长期投资拆解成具体目标，测算距离目标还差多少本金，以及需要的月度投入。"/>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs text-slate-500">目标名称<input className={cx + " mt-1"} value={goalName} onChange={e => setGoalName(e.target.value)} placeholder="例如：购房首付"/></label><label className="text-xs text-slate-500">目标金额（元）<input className={cx + " mt-1"} type="number" min="1" value={goalTarget} onChange={e => setGoalTarget(e.target.value)}/></label><label className="text-xs text-slate-500">目标日期<input className={cx + " mt-1"} type="date" value={goalDate} onChange={e => setGoalDate(e.target.value)}/></label><label className="text-xs text-slate-500">当前已储备（元）<input className={cx + " mt-1"} type="number" min="0" value={goalCurrent} onChange={e => setGoalCurrent(e.target.value)}/></label><label className="text-xs text-slate-500">每月计划投入（元）<input className={cx + " mt-1"} type="number" min="0" value={goalMonthly} onChange={e => setGoalMonthly(e.target.value)}/></label></div>
@@ -571,7 +594,7 @@ export default function WealthManager() {
           <div className="mt-4 grid gap-4 lg:grid-cols-2">{data.goals.map(g => { const yrs = yearsUntil(g.targetDate); const projection = futureValue(g.currentAmount, g.monthlyContribution, g.annualReturn, yrs, data.assumptions.fee, data.assumptions.inflation); const needed = yrs > 0 ? requiredMonthly(g.targetAmount, g.currentAmount, g.annualReturn, yrs, data.assumptions.fee) : Math.max(0, g.targetAmount - g.currentAmount); const progress = g.targetAmount > 0 ? Math.min(100, g.currentAmount / g.targetAmount * 100) : 0; return <section key={g.id} className={panel}><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">{g.name}</h3><p className="mt-1 text-xs text-slate-400">目标日期 {g.targetDate} · 剩余 {yrs.toFixed(1)} 年</p></div><button onClick={() => update(p => ({ ...p, goals: p.goals.filter(x => x.id !== g.id) }))} className="text-xs text-slate-400 hover:text-rose-600">删除</button></div><div className="mt-4 flex items-end justify-between"><div><p className="text-xs text-slate-400">当前储备</p><p className="mt-1 text-xl font-semibold">{money(g.currentAmount)}</p></div><div className="text-right"><p className="text-xs text-slate-400">目标金额</p><p className="mt-1 text-xl font-semibold">{money(g.targetAmount)}</p></div></div><div className="mt-3"><Bar value={progress} color="#4f46e5"/><p className="mt-1 text-right text-[10px] text-slate-400">{progress.toFixed(1)}% 已完成</p></div><div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3"><div><p className="text-[10px] text-slate-400">按计划投入的预测终值</p><p className="mt-1 font-semibold">{money(projection.fv)}</p></div><div><p className="text-[10px] text-slate-400">达到目标所需月投入</p><p className="mt-1 font-semibold text-indigo-700">{money(needed)}</p></div></div><p className="mt-3 text-[11px] text-slate-400">假设年化 {g.annualReturn}%；未达到目标时，可调整月投入或目标日期。收益假设不保证实现。</p></section>; })}</div>
           {data.goals.length === 0 && <p className="mt-4 rounded-xl bg-white p-8 text-center text-xs text-slate-400">还没有财务目标。建议从一个明确的金额和日期开始。</p>}
         </>}
-
+        </>}
         {tab === "transactions" && <>
           <section className={panel}>
             <SectionTitle title="记录交易与现金流" note="买卖、取出、费用会从所有现金类资产中按顺序扣减；买入和卖出自动结转成本，分红和利息增加现金但不重复计入收益。"/>
@@ -595,8 +618,8 @@ export default function WealthManager() {
 
         {tab === "risk" && <>
           <section className={panel}>
-            <SectionTitle title="组合风险诊断" note="只使用已录入资产和历史快照。数据不足时明确标记，不用虚构的波动率、相关系数或回撤填充页面。"/>
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4"><Metric label="历史最大回撤" value={pct(dd)} detail={data.snapshots.length < 2 ? "至少需要两个不同日期的估值快照" : "基于已记录的日度访问快照"}/><Metric label="最大单项资产占比" value={pct(maxAssetWeight)} detail={maxAsset ? maxAsset.name : "暂无资产"}/><Metric label="压力情景损失估算" value={money(stressLoss)} detail="权益-25%、债券-5%、黄金-12%等静态冲击假设" tone="text-emerald-700"/><Metric label="估值超过30天未更新" value={String(staleAssets.length) + " 项"} detail="建议核对市值和估值日期"/></div>
+            <SectionTitle title="组合风险诊断" note="只使用已录入资产和真实估值快照。数据不足时明确标记，不用虚构的波动率、相关系数或回撤填充页面。"/>
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4"><Metric label="快照区间最大回撤" value={pct(dd)} detail={data.snapshots.length < 2 ? "至少需要两个不同日期的估值快照" : "基于估值更新时记录的快照，不代表完整日度回撤"}/><Metric label="最大单项资产占比" value={pct(maxAssetWeight)} detail={maxAsset ? maxAsset.name : "暂无资产"}/><Metric label="压力情景损失估算" value={money(stressLoss)} detail="权益-25%、债券-5%、黄金-12%等静态冲击假设" tone="text-rose-700"/><Metric label="估值超过30天未更新" value={String(staleAssets.length) + " 项"} detail="建议核对市值和估值日期"/></div>
           </section>
           <div className="mt-4 grid gap-4 xl:grid-cols-2">
             <section className={panel}><SectionTitle title="集中度检查" note="单一资产占比超过25%时提示集中风险；该阈值可作为提醒，不是监管标准。"/>{data.assets.length === 0 ? <p className="text-xs text-slate-400">添加资产后开始诊断。</p> : <div className="space-y-3">{[...data.assets].sort((a,b) => b.value-a.value).map(a => { const w = totalAssets > 0 ? a.value/totalAssets*100 : 0; return <div key={a.id}><div className="mb-1 flex justify-between text-xs"><span>{a.name}</span><span className={w >= 25 ? "font-semibold text-amber-700" : "text-slate-500"}>{w.toFixed(1)}%</span></div><Bar value={w} color={w >= 25 ? "#d97706" : "#64748b"}/></div>; })}</div>}</section>
