@@ -224,6 +224,7 @@ export default function WealthManager() {
   const invested = totalAssets - cashValue;
   const annualized = xirr(data.transactions, totalAssets, today());
   const targetTotal = categories.reduce((sum, c) => sum + number(data.targets[c.key]), 0);
+  const targetComplete = Math.abs(targetTotal - 100) < 0.01;
   const emergencyCoverage = data.profile.monthlyExpense > 0 ? cashValue / data.profile.monthlyExpense : null;
   const performance = portfolioProfit(data.assets, data.transactions);
   const unrealized = performance.unrealized;
@@ -470,6 +471,7 @@ export default function WealthManager() {
             <span className="rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500 shadow-sm">{cloudNote}</span>
             <button className={btn + " border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={exportBackup}>导出备份</button>
             <label className={btn + " cursor-pointer border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}>导入备份<input className="hidden" type="file" accept="application/json,.json" onChange={e => void importBackup(e.target.files?.[0])}/></label>
+            <Link href="/finance/holdings" className={btn + " border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}>我的持仓</Link>
             <Link href="/finance/markets" className={btn + " bg-slate-900 text-white hover:bg-slate-700"}>基金研究 ↗</Link>
           </div>
         </header>
@@ -501,20 +503,37 @@ export default function WealthManager() {
             <Metric label="成本口径累计盈亏" value={money(totalGain)} detail={"浮动 " + money(unrealized) + " · 已实现 " + money(realized)} tone={totalGain >= 0 ? "text-rose-600" : "text-emerald-600"} />
             <Metric label="资金加权年化收益" value={pct(annualized)} detail={annualized == null ? "录入资金转入/转出流水后计算" : "根据外部现金流及当前总资产估算"} />
           </section>
+          <section className="mb-5 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="text-[11px] text-slate-400">估值更新状态</p>
+              <p className="mt-2 text-sm font-semibold text-slate-800">{data.assets.length === 0 ? "等待录入资产" : staleAssets.length > 0 ? staleAssets.length + " 项需要核对" : "最近30天内有更新"}</p>
+              <p className="mt-1 text-[10px] text-slate-400">以每项资产最后更新日期判断</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="text-[11px] text-slate-400">目标配置状态</p>
+              <p className="mt-2 text-sm font-semibold text-slate-800">{targetComplete ? "目标权重已完成" : "还差 " + Math.max(0, 100 - targetTotal).toFixed(1) + "%"} </p>
+              <p className="mt-1 text-[10px] text-slate-400">目标比例合计 {targetTotal.toFixed(1)}%</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="text-[11px] text-slate-400">历史估值记录</p>
+              <p className="mt-2 text-sm font-semibold text-slate-800">{data.snapshots.length < 2 ? "数据积累中" : data.snapshots.length + " 条估值快照"}</p>
+              <p className="mt-1 text-[10px] text-slate-400">记录不足时不展示虚构收益曲线</p>
+            </div>
+          </section>
           <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
             <section className={panel}>
               <SectionTitle title="净资产变化" note="仅展示实际记录的估值快照；没有足够历史数据时不补造曲线。" />
               {data.snapshots.length < 2 ? <div className="grid h-48 place-items-center rounded-xl bg-slate-50 text-center text-xs leading-6 text-slate-400">目前历史快照不足。<br/>录入资产并持续更新估值后，这里会逐步形成财富曲线。</div> : <div className="pt-2"><svg viewBox="0 0 760 220" className="h-52 w-full" preserveAspectRatio="none"><path d={data.snapshots.slice(-60).map((s, i, arr) => (i ? "L" : "M") + (i / Math.max(1, arr.length - 1) * 740 + 10) + " " + (190 - (s.value - Math.min(...arr.map(x => x.value))) / Math.max(1, Math.max(...arr.map(x => x.value)) - Math.min(...arr.map(x => x.value))) * 160)).join(" ")} fill="none" stroke="#4f46e5" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/></svg><div className="flex justify-between text-[10px] text-slate-400"><span>{data.snapshots[Math.max(0, data.snapshots.length - 60)]?.date}</span><span>{data.snapshots.at(-1)?.date}</span></div></div>}
             </section>
             <section className={panel}>
-              <SectionTitle title="资产结构" note="按当前录入的市值计算；基金底层资产尚未穿透。" action={<button className="text-xs font-semibold text-indigo-600" onClick={() => setTab("allocation")}>配置诊断 →</button>} />
+              <SectionTitle title="资产结构" note="按当前录入的市值计算；基金底层资产尚未穿透。" action={<button className="text-xs font-semibold text-indigo-600" onClick={() => setTab("portfolio")}>配置诊断 →</button>} />
               {totalAssets <= 0 ? <p className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">添加资产后显示你的真实资产结构。</p> : <div className="space-y-3">{allocationRows.filter(r => r.value > 0).sort((a,b) => b.value-a.value).map(r => <div key={r.key}><div className="mb-1 flex justify-between gap-2 text-xs"><span className="text-slate-600">{r.label}</span><span className="font-semibold tabular-nums">{r.actual.toFixed(1)}% · {money(r.value)}</span></div><Bar value={r.actual} color={r.color}/></div>)}</div>}
             </section>
           </div>
           <div className="mt-4 grid gap-4 lg:grid-cols-3">
             <section className={panel}><p className="text-xs text-slate-500">现金及货币类覆盖</p><p className="mt-2 text-2xl font-semibold">{emergencyCoverage == null ? "待设置" : emergencyCoverage.toFixed(1) + " 个月"}</p><p className="mt-1 text-xs text-slate-400">{data.profile.monthlyExpense > 0 ? "目标 " + data.profile.emergencyMonths + " 个月 · 按现金及货币类资产估算" : "在风险画像中填写每月必要支出"}</p></section>
             <section className={panel}><p className="text-xs text-slate-500">每月计划投入</p><p className="mt-2 text-2xl font-semibold">{money(data.profile.monthlyContribution)}</p><p className="mt-1 text-xs text-slate-400">用于复利测算及低配资产补足计划</p></section>
-            <section className={panel}><p className="text-xs text-slate-500">配置完整度</p><p className="mt-2 text-2xl font-semibold">{targetTotal === 100 ? "已设置" : "待配置"}</p><p className="mt-1 text-xs text-slate-400">{targetTotal.toFixed(1)}% / 100% 目标权重</p></section>
+            <section className={panel}><p className="text-xs text-slate-500">配置完整度</p><p className="mt-2 text-2xl font-semibold">{targetComplete ? "已设置" : "待配置"}</p><p className="mt-1 text-xs text-slate-400">{targetTotal.toFixed(1)}% / 100% 目标权重</p></section>
           </div>
           <section className={panel + " mt-4"}>
             <SectionTitle title="最近交易" note="买卖、资金转入转出、分红、利息及费用。" action={<button onClick={() => setTab("transactions")} className="text-xs font-semibold text-indigo-600">全部流水 →</button>}/>
@@ -540,12 +559,12 @@ export default function WealthManager() {
             <section className={panel}>
               <SectionTitle title="目标配置与实际配置" note="可以直接修改目标比例。目标比例合计为100%后，才计算再平衡方案。" action={<span className={"rounded-full px-3 py-1 text-xs font-semibold " + (Math.abs(targetTotal - 100) < .01 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>{targetTotal.toFixed(1)}% / 100%</span>}/>
               <div className="space-y-3">{allocationRows.map(r => <div key={r.key} className="grid grid-cols-[1fr_76px] items-center gap-3"><div><div className="mb-1 flex justify-between gap-2 text-xs"><span className="font-semibold text-slate-700">{r.label}</span><span className="text-slate-400">实际 {r.actual.toFixed(1)}%</span></div><Bar value={r.actual} color={r.color}/><div className="mt-1 text-[10px] text-slate-400">目标 {r.target.toFixed(1)}% · {money(r.gap)} {r.gap >= 0 ? "待补足" : "超配"}</div></div><label className="text-[10px] text-slate-400">目标比例<input className={cx + " mt-1 px-2 py-2 text-center"} type="number" min="0" max="100" step="0.5" value={r.target} onChange={e => setTarget(r.key, e.target.value)}/></label></div>)}</div>
-              <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-xs text-slate-500">偏离预警阈值（百分点）<input className={cx + " mt-1"} type="number" min="1" max="30" value={data.profile.rebalanceBand} onChange={e => update(p => ({ ...p, profile: { ...p.profile, rebalanceBand: Math.max(1, number(e.target.value)) } }))}/></label><div className="rounded-xl bg-slate-50 p-3 text-xs"><p className="text-slate-400">再平衡状态</p><p className="mt-1 font-semibold">{targetTotal === 100 ? (allocationRows.some(r => Math.abs(r.drift) >= data.profile.rebalanceBand) ? "存在明显偏离" : "组合在预警范围内") : "请先完成目标配置"}</p></div></div>
+              <div className="mt-4 grid grid-cols-2 gap-3"><label className="text-xs text-slate-500">偏离预警阈值（百分点）<input className={cx + " mt-1"} type="number" min="1" max="30" value={data.profile.rebalanceBand} onChange={e => update(p => ({ ...p, profile: { ...p.profile, rebalanceBand: Math.max(1, number(e.target.value)) } }))}/></label><div className="rounded-xl bg-slate-50 p-3 text-xs"><p className="text-slate-400">再平衡状态</p><p className="mt-1 font-semibold">{targetComplete ? (allocationRows.some(r => Math.abs(r.drift) >= data.profile.rebalanceBand) ? "存在明显偏离" : "组合在预警范围内") : "请先完成目标配置"}</p></div></div>
             </section>
           </div>
           <section className={panel + " mt-4"}>
             <SectionTitle title="再平衡与新增资金方案" note="优先用新增资金补足低配类别，并展示回到目标比例的估算差额；系统不会自动下单。"/>
-            {targetTotal !== 100 || totalAssets <= 0 ? <p className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-400">录入资产并将目标比例设置为100%后，系统才会计算调整金额。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b text-slate-400"><th className="py-3">资产类别</th><th>当前金额</th><th>目标金额</th><th>偏离</th><th>回到目标需调整</th><th>下月新增资金建议</th></tr></thead><tbody>{allocationRows.map(r => <tr key={r.key} className="border-b border-slate-100"><td className="py-3 font-semibold">{r.label}</td><td>{money(r.value)}</td><td>{money(r.targetValue)}</td><td className={r.drift > 0 ? "text-rose-600" : "text-emerald-600"}>{pct(r.drift)}</td><td className={r.gap >= 0 ? "text-emerald-700" : "text-rose-600"}>{r.gap >= 0 ? "买入 " : "减少 "}{money(Math.abs(r.gap))}</td><td className="font-semibold text-indigo-700">{money(contributionPlan.find(x => x.key === r.key)?.contribution || 0)}</td></tr>)}</tbody></table></div>}
+            {!targetComplete || totalAssets <= 0 ? <p className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-400">录入资产并将目标比例设置为100%后，系统才会计算调整金额。</p> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs"><thead><tr className="border-b text-slate-400"><th className="py-3">资产类别</th><th>当前金额</th><th>目标金额</th><th>偏离</th><th>回到目标需调整</th><th>下月新增资金建议</th></tr></thead><tbody>{allocationRows.map(r => <tr key={r.key} className="border-b border-slate-100"><td className="py-3 font-semibold">{r.label}</td><td>{money(r.value)}</td><td>{money(r.targetValue)}</td><td className={r.drift > 0 ? "text-rose-600" : "text-emerald-600"}>{pct(r.drift)}</td><td className={r.gap >= 0 ? "text-emerald-700" : "text-rose-600"}>{r.gap >= 0 ? "买入 " : "减少 "}{money(Math.abs(r.gap))}</td><td className="font-semibold text-indigo-700">{money(contributionPlan.find(x => x.key === r.key)?.contribution || 0)}</td></tr>)}</tbody></table></div>}
             <p className="mt-3 text-[11px] leading-5 text-slate-400">新增资金分配按各类别目标金额缺口的比例计算；若没有缺口，则按目标权重分配。系统不自动下单，也不会因短期涨跌擅自改变你的目标比例。</p>
           </section>
           <section className={panel + " mt-4"}>
@@ -607,7 +626,7 @@ export default function WealthManager() {
               <label className="text-xs text-slate-500 lg:col-span-2">备注<input className={cx + " mt-1"} value={txNote} onChange={e => setTxNote(e.target.value)} placeholder="交易说明、账户等"/></label>
             </div>
             <button onClick={addTransaction} className={btn + " mt-3 bg-indigo-600 text-white"}>保存交易流水</button>
-            <p className="mt-3 text-[11px] leading-5 text-slate-400">买入、取出、手续费和税费不能超过现有现金余额；买卖按资产成本结转，现金分红/利息和费用已经反映在现金市值与成本差额中，不会在累计收益里重复加减。首次记账时系统会建立期初资产基准，用于后续资金加权收益计算。</p>
+            <p className="mt-3 text-[11px] leading-5 text-slate-400">买入、取出、手续费和税费只能使用名为「现金账户」的结算余额；货币基金等现金类投资不会被自动当作可直接动用的现金。分红、利息和费用已通过现金成本差额反映，不会重复计入累计盈亏。首次记账时系统会建立期初资产基准。</p>
           </section>
           <section className={panel + " mt-4"}>
             <SectionTitle title="交易明细" note="外部资金流与内部交易分开统计，避免把买入和卖出误算成新增投资本金。"/>
