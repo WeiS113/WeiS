@@ -18,8 +18,8 @@ const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Sha
 const daysOld = (value: string) => Math.floor((Date.now() - new Date(value).getTime()) / 86400000);
 const money = (v: number) => "¥" + v.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 
-export default function WealthDataQuality({ userId, assets, transactions }: {
-  userId: string; assets: Asset[]; transactions: Tx[];
+export default function WealthDataQuality({ userId, assets, transactions, refreshKey }: {
+  userId: string; assets: Asset[]; transactions: Tx[]; refreshKey: number;
 }) {
   const [latestSnapshot, setLatestSnapshot] = useState<string | null>(null);
   const [snapshotLoading, setSnapshotLoading] = useState(true);
@@ -36,7 +36,7 @@ export default function WealthDataQuality({ userId, assets, transactions }: {
       setSnapshotLoading(false);
     })();
     return () => { active = false; };
-  }, [userId, assets.length, transactions.length]);
+  }, [userId, assets.length, transactions.length, refreshKey]);
 
   const checks = useMemo(() => {
     const result: Check[] = [];
