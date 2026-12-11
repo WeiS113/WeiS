@@ -6,7 +6,7 @@ create table if not exists public.wealth_assets (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null check (length(trim(name)) between 1 and 120),
-  asset_type text not null check (asset_type in ('cash','deposit','fund','stock','etf','bond','gold','overseas','crypto','other')),
+  asset_type text not null check (asset_type in ('cash','deposit','fund','stock','etf','bond','gold','overseas','crypto','liability','other')),
   ticker text,
   currency text not null default 'CNY',
   current_price numeric(24,8) not null default 0 check (current_price >= 0),
