@@ -67,7 +67,7 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
       const [snapshotResult, flowResult] = await Promise.all([
         supabase.from("wealth_daily_snapshots")
           .select("id,snapshot_date,total_assets,liabilities,net_worth,total_cost,unrealized_pnl,realized_pnl,cash_balance,data_status,holdings")
-          .eq("user_id", userId).order("snapshot_date", { ascending: true }).limit(1000),
+          .eq("user_id", userId).order("snapshot_date", { ascending: false }).limit(1000),
         supabase.from("wealth_transactions")
           .select("transaction_type,trade_date,amount,fx_rate")
           .eq("user_id", userId).in("transaction_type", ["CASH_IN", "CASH_OUT"])
@@ -81,7 +81,7 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
         setError("外部资金流水暂不可读取：" + flowResult.error.message);
         setRows((snapshotResult.data ?? []) as Snapshot[]); setFlows([]);
       } else {
-        setError(""); setRows((snapshotResult.data ?? []) as Snapshot[]); setFlows((flowResult.data ?? []) as CashFlow[]);
+        setError(""); setRows(((snapshotResult.data ?? []) as Snapshot[]).reverse()); setFlows((flowResult.data ?? []) as CashFlow[]);
       }
       setLoading(false);
     })();
