@@ -8,7 +8,7 @@ const modules = [
   {
     title: "FundPulse",
     subtitle: "Invest with clearer signals.",
-    description: "投资总览 · 基金研究 · AI 复盘",
+    description: "个人资产 · 交易账本 · 投资决策",
     href: "/fundpulse",
     symbol: "◉",
     colors: "from-rose-200/80 via-red-100/70 to-orange-200/60",
