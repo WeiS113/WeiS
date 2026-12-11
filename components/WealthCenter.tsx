@@ -235,7 +235,7 @@ export default function WealthCenter(){
      if(!response.ok)return null;
      const q=await response.json();
      if(q.code!==asset.ticker||!Number.isFinite(Number(q.price))||Number(q.price)<=0)return null;
-     return {asset,price:Number(q.price),source:String(q.source??"第三方行情"),asOf:q.time?new Date(q.time).toISOString():new Date().toISOString()};
+     return {asset,price:Number(q.price),source:String(q.source??"第三方行情"),asOf:q.time?new Date(q.time).toISOString():null};
     }catch{return null;}
    }));
    for(const result of results){
