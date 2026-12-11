@@ -36,4 +36,10 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://YOUR_DEPLOYMENT_HOST/api/cr
 
 Expected JSON includes `status`, `updated`, `snapshots`, and `details`. Confirm the latest row in `wealth_job_runs` and today's rows in `wealth_price_history` and `wealth_daily_snapshots`.
 
+## In-app status monitor
+
+The authenticated endpoint `/api/wealth/status` powers the "每日估值" status panel. It validates the signed-in user's Supabase access token, reads only that user's assets and latest snapshot under row-level security, and reads only the latest aggregate job-run status with the server-side service role. It does not return global per-asset error details or other users' financial data.
+
+The panel distinguishes missing service-role configuration, a missing job-log migration, no recorded run, and success/partial/failure. It also shows the latest snapshot date and how many supported market assets have a valid quote timestamp. This is a diagnostic view; it does not itself run the valuation job.
+
 The scheduled job cannot work until both server-side secrets are configured in Vercel and the migration is applied. The endpoint intentionally returns 401 without the cron secret and 503 if server-side Supabase configuration is missing.
