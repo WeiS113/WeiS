@@ -102,8 +102,9 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
     const xirrFlows=[{date:first.snapshot_date,value:-initial}];
     for(const flow of relevantFlows)xirrFlows.push({date:flow.trade_date,value:num(flow.amount)*num(flow.fx_rate||1)*(flow.transaction_type==="CASH_IN"?-1:1)});
     xirrFlows.push({date:last.snapshot_date,value:latest});
-    const annualXirr=xirr(xirrFlows);
-    const twrCovered=relevantFlows.every(flow=>rows.some(row=>row.snapshot_date>=flow.trade_date&&Number.isFinite(snapshotTime(row))&&snapshotTime(row)>=new Date(flow.created_at).getTime()));
+    const flowsAfterLast=flows.some(flow=>new Date(flow.created_at).getTime()>snapshotTime(last));
+    const annualXirr=flowsAfterLast?null:xirr(xirrFlows);
+    const twrCovered=!flowsAfterLast&&relevantFlows.every(flow=>rows.some(row=>row.snapshot_date>=flow.trade_date&&Number.isFinite(snapshotTime(row))&&snapshotTime(row)>=new Date(flow.created_at).getTime()));
     let twrIndex=1;
     if(rows.length>1&&twrCovered){
       for(let i=1;i<rows.length;i++){
@@ -119,7 +120,7 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
 
     // Volatility/Sharpe are shown only for a complete daily series. Sparse manual
     // snapshots are not a valid substitute for daily returns.
-    const dailySeries = rows.length >= 31 && rows.every((r, i) => r.data_status === "complete" && (i === 0 || dayGap(rows[i - 1].snapshot_date, r.snapshot_date) === 1));
+    const dailySeries = !flowsAfterLast && rows.length >= 31 && rows.every((r, i) => r.data_status === "complete" && (i === 0 || dayGap(rows[i - 1].snapshot_date, r.snapshot_date) === 1));
     const dailyReturns: number[] = [];
     if (dailySeries) {
       for (let i = 1; i < rows.length; i++) {
