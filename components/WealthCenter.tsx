@@ -1,0 +1,221 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { supabase } from "../lib/supabase";
+
+type AssetType = "cash"|"deposit"|"fund"|"stock"|"etf"|"bond"|"gold"|"overseas"|"crypto"|"other";
+type Asset = {id:string;name:string;asset_type:AssetType;ticker:string|null;currency:string;current_price:number;price_source:string;price_as_of:string|null;institution:string|null;notes:string|null;archived:boolean};
+type Tx = {id:string;asset_id:string;transaction_type:"BUY"|"SELL"|"INCOME"|"FEE"|"ADJUSTMENT";trade_date:string;quantity:number;unit_price:number;amount:number;fee:number;note:string|null};
+type Position = {asset:Asset;quantity:number;cost:number;marketValue:number;unrealized:number;realized:number;returnPct:number|null;lastTrade:string|null};
+const TYPES:{value:AssetType;label:string}[]=[{value:"cash",label:"现金"},{value:"deposit",label:"存款/理财"},{value:"fund",label:"场外基金"},{value:"stock",label:"股票"},{value:"etf",label:"ETF"},{value:"bond",label:"债券"},{value:"gold",label:"黄金/商品"},{value:"overseas",label:"海外资产"},{value:"crypto",label:"数字资产"},{value:"other",label:"其他资产"}];
+const TX_TYPES=[{value:"BUY",label:"买入/申购"},{value:"SELL",label:"卖出/赎回"},{value:"INCOME",label:"分红/利息收入"},{value:"FEE",label:"手续费/费用"},{value:"ADJUSTMENT",label:"份额调整"}] as const;
+const n=(v:unknown)=>{const x=Number(v);return Number.isFinite(x)?x:0;};
+const money=(v:number)=>"¥"+v.toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=(v:number|null)=>v===null?"—":(v>0?"+":"")+v.toFixed(2)+"%";
+const dateToday=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Shanghai"});
+const dateTime=(v:string|null)=>v?new Date(v).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false}):"尚无报价时间";
+const tone=(v:number)=>v>=0?"text-rose-600":"text-emerald-600";
+const input="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100";
+const btn="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
+const card="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_5px_22px_rgba(15,23,42,.035)] sm:p-5";
+
+function calculate(assets:Asset[], transactions:Tx[]):Position[]{
+ return assets.filter(a=>!a.archived).map(asset=>{
+  let quantity=0,cost=0,realized=0,lastTrade:string|null=null;
+  const rows=transactions.filter(t=>t.asset_id===asset.id).sort((a,b)=>a.trade_date.localeCompare(b.trade_date));
+  for(const tx of rows){
+   lastTrade=tx.trade_date;
+   const q=n(tx.quantity),amount=n(tx.amount),fee=n(tx.fee);
+   if(tx.transaction_type==="BUY"){quantity+=q;cost+=amount>0?amount+fee:q*n(tx.unit_price)+fee;}
+   else if(tx.transaction_type==="SELL"){
+    const average=quantity>0?cost/quantity:0;
+    const soldCost=Math.min(quantity,q)*average;
+    realized+=(amount>0?amount:q*n(tx.unit_price))-fee-soldCost;
+    quantity=Math.max(0,quantity-q);cost=Math.max(0,cost-soldCost);
+   }else if(tx.transaction_type==="INCOME"){realized+=amount-fee;}
+   else if(tx.transaction_type==="FEE"){realized-=amount+fee;}
+   else if(tx.transaction_type==="ADJUSTMENT"){
+    quantity+=q;cost+=amount>0?amount:q*n(tx.unit_price);
+   }
+  }
+  const marketValue=quantity*n(asset.current_price);
+  const unrealized=marketValue-cost;
+  return {asset,quantity,cost,marketValue,unrealized,realized,returnPct:cost>0?(marketValue+realized-cost)/cost*100:null,lastTrade};
+ });
+}
+
+function Stat({label,value,note,positive}:{label:string;value:string;note?:string;positive?:boolean}) {
+ return <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_4px_18px_rgba(15,23,42,.03)]"><p className="text-xs font-medium text-slate-500">{label}</p><p className={"mt-2 text-xl font-semibold tracking-tight tabular-nums "+(positive===undefined?"text-slate-900":positive?"text-rose-600":"text-emerald-600")}>{value}</p>{note&&<p className="mt-1 text-[11px] text-slate-400">{note}</p>}</div>;
+}
+
+export default function WealthCenter(){
+ const [userId,setUserId]=useState("");
+ const [assets,setAssets]=useState<Asset[]>([]);
+ const [transactions,setTransactions]=useState<Tx[]>([]);
+ const [tab,setTab]=useState<"overview"|"assets"|"ledger"|"analysis">("overview");
+ const [loading,setLoading]=useState(true);
+ const [saving,setSaving]=useState(false);
+ const [refreshing,setRefreshing]=useState(false);
+ const [message,setMessage]=useState("");
+ const [dbReady,setDbReady]=useState(true);
+ const [assetForm,setAssetForm]=useState({name:"",asset_type:"fund" as AssetType,ticker:"",currency:"CNY",quantity:"",unitCost:"",currentPrice:"",institution:"",notes:""});
+ const [txForm,setTxForm]=useState({asset_id:"",transaction_type:"BUY" as Tx["transaction_type"],trade_date:dateToday(),quantity:"",unit_price:"",amount:"",fee:"0",note:""});
+ const [showAssetForm,setShowAssetForm]=useState(false);
+ const [showTxForm,setShowTxForm]=useState(false);
+ const [filter,setFilter]=useState("");
+
+ const load=useCallback(async()=>{
+  setLoading(true);setMessage("");
+  const {data:{user},error:authError}=await supabase.auth.getUser();
+  if(authError||!user){setLoading(false);setMessage("登录状态不可用，请重新登录。");return;}
+  setUserId(user.id);
+  const [a,t]=await Promise.all([
+   supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
+   supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true})
+  ]);
+  if(a.error||t.error){
+   setDbReady(false);setMessage("资产账本尚未初始化。请先在 Supabase SQL Editor 执行仓库中的 202612110001_wealth_core.sql，然后刷新本页。");
+   setAssets([]);setTransactions([]);
+  }else{
+   setDbReady(true);setAssets((a.data??[]) as Asset[]);setTransactions((t.data??[]) as Tx[]);
+  }
+  setLoading(false);
+ },[]);
+ useEffect(()=>{void load();},[load]);
+
+ const positions=useMemo(()=>calculate(assets,transactions),[assets,transactions]);
+ const total=positions.reduce((s,p)=>s+p.marketValue,0);
+ const cost=positions.reduce((s,p)=>s+p.cost,0);
+ const realized=positions.reduce((s,p)=>s+p.realized,0);
+ const unrealized=positions.reduce((s,p)=>s+p.unrealized,0);
+ const totalPnl=realized+unrealized;
+ const returnPct=cost>0?totalPnl/cost*100:null;
+ const allocation=useMemo(()=>{
+  const groups=new Map<string,number>();
+  for(const p of positions)groups.set(TYPES.find(t=>t.value===p.asset.asset_type)?.label??"其他", (groups.get(TYPES.find(t=>t.value===p.asset.asset_type)?.label??"其他")??0)+p.marketValue);
+  return [...groups.entries()].map(([label,value])=>({label,value,weight:total>0?value/total*100:0})).sort((a,b)=>b.value-a.value);
+ },[positions,total]);
+ const recent=useMemo(()=>[...transactions].sort((a,b)=>b.trade_date.localeCompare(a.trade_date)).slice(0,8),[transactions]);
+ const filtered=positions.filter(p=>(p.asset.name+" "+(p.asset.ticker??"")).toLowerCase().includes(filter.toLowerCase()));
+
+ async function createAsset(){
+  if(!userId||!assetForm.name.trim()){setMessage("请填写资产名称。");return;}
+  const quantity=n(assetForm.quantity),unitCost=n(assetForm.unitCost),price=assetForm.currentPrice===""?unitCost:n(assetForm.currentPrice);
+  if(quantity<0||unitCost<0||price<0){setMessage("数量和价格不能为负数。");return;}
+  setSaving(true);setMessage("");
+  const {data:asset,error}=await supabase.from("wealth_assets").insert({user_id:userId,name:assetForm.name.trim(),asset_type:assetForm.asset_type,ticker:assetForm.ticker.trim()||null,currency:assetForm.currency,institution:assetForm.institution.trim()||null,notes:assetForm.notes.trim()||null,current_price:price,price_source:"manual",price_as_of:new Date().toISOString()}).select("*").single();
+  if(error||!asset){setSaving(false);setMessage("创建资产失败："+(error?.message??"未知错误"));return;}
+  if(quantity>0){
+   const {error:txError}=await supabase.from("wealth_transactions").insert({user_id:userId,asset_id:asset.id,transaction_type:"BUY",trade_date:dateToday(),quantity,unit_price:unitCost,amount:quantity*unitCost,fee:0,note:"期初资产录入"});
+   if(txError){await supabase.from("wealth_assets").delete().eq("id",asset.id).eq("user_id",userId);setSaving(false);setMessage("初始持仓写入失败，已回滚资产记录："+txError.message);return;}
+  }
+  setAssetForm({name:"",asset_type:"fund",ticker:"",currency:"CNY",quantity:"",unitCost:"",currentPrice:"",institution:"",notes:""});
+  setShowAssetForm(false);setSaving(false);setMessage("资产已创建，初始持仓已写入交易账本。");await load();
+ }
+
+ async function createTransaction(){
+  if(!userId||!txForm.asset_id){setMessage("请选择资产。");return;}
+  const q=n(txForm.quantity),price=n(txForm.unit_price),amount=txForm.amount===""?q*price:n(txForm.amount),fee=n(txForm.fee);
+  if((txForm.transaction_type==="BUY"||txForm.transaction_type==="SELL"||txForm.transaction_type==="ADJUSTMENT")&&q<=0){setMessage("该交易类型需要填写大于 0 的数量。");return;}
+  if(amount<0||fee<0||price<0){setMessage("金额、价格和费用不能为负数。");return;}
+  setSaving(true);setMessage("");
+  const {error}=await supabase.from("wealth_transactions").insert({user_id:userId,asset_id:txForm.asset_id,transaction_type:txForm.transaction_type,trade_date:txForm.trade_date,quantity:q,unit_price:price,amount,fee,note:txForm.note.trim()||null});
+  if(error){setSaving(false);setMessage("交易保存失败："+error.message);return;}
+  setTxForm({...txForm,quantity:"",unit_price:"",amount:"",fee:"0",note:""});
+  setShowTxForm(false);setSaving(false);setMessage("交易已记入账本。");await load();
+ }
+
+ async function refreshQuotes(){
+  const targets=assets.filter(a=>!a.archived&&a.ticker&&["fund","stock","etf"].includes(a.asset_type));
+  if(!targets.length){setMessage("目前没有可自动查询的基金、股票或 ETF 代码资产；其他资产可手动更新价格。");return;}
+  setRefreshing(true);setMessage("");
+  let updated=0,failed=0;
+  for(let i=0;i<targets.length;i+=5){
+   const batch=targets.slice(i,i+5);
+   const results=await Promise.all(batch.map(async asset=>{
+    try{
+     const kind=asset.asset_type==="fund"?"fund":"stock";
+     const response=await fetch("/api/finance/quote?kind="+kind+"&code="+encodeURIComponent(asset.ticker!),{cache:"no-store"});
+     if(!response.ok)return null;
+     const q=await response.json();
+     if(q.code!==asset.ticker||!Number.isFinite(Number(q.price))||Number(q.price)<=0)return null;
+     return {asset,price:Number(q.price),source:String(q.source??"第三方行情"),asOf:q.time?new Date(q.time).toISOString():new Date().toISOString()};
+    }catch{return null;}
+   }));
+   for(const result of results){
+    if(!result){failed++;continue;}
+    const {error}=await supabase.from("wealth_assets").update({current_price:result.price,price_source:result.source,price_as_of:result.asOf,updated_at:new Date().toISOString()}).eq("id",result.asset.id).eq("user_id",userId);
+    if(error){failed++;continue;}
+    await supabase.from("wealth_price_history").upsert({user_id:userId,asset_id:result.asset.id,price_date:dateToday(),price:result.price,currency:result.asset.currency,source:result.source},{onConflict:"asset_id,price_date,source"});
+    updated++;
+   }
+  }
+  setRefreshing(false);setMessage("行情更新完成："+updated+" 项成功，"+failed+" 项失败。未能取得有效报价的资产不会被覆盖。");await load();
+ }
+
+ async function importLegacy(){
+  if(!userId)return;
+  setSaving(true);setMessage("");
+  let codes:string[]=[],names:Record<string,string>={},holdings:Record<string,{quantity:number;cost:number}>={};
+  try{
+   const {data}=await supabase.from("finance_portfolios").select("codes,names,holdings").eq("user_id",userId).maybeSingle();
+   if(data){codes=Array.isArray(data.codes)?data.codes:[];names=data.names??{};holdings=data.holdings??{};}
+  }catch{}
+  try{
+   const oldCodes=JSON.parse(localStorage.getItem("weis-finance-portfolio-v2")||"null");
+   const oldHoldings=JSON.parse(localStorage.getItem("weis-finance-holdings")||"{}");
+   if(Array.isArray(oldCodes?.codes))codes=[...new Set([...codes,...oldCodes.codes])];
+   names={...names,...(oldCodes?.names??{})};holdings={...holdings,...oldHoldings};
+  }catch{}
+  let imported=0,skipped=0;
+  for(const code of codes.filter(x=>/^\d{6}$/.test(x))){
+   const existing=assets.find(a=>a.ticker===code);
+   if(existing){skipped++;continue;}
+   const h=holdings[code],quantity=n(h?.quantity),unitCost=n(h?.cost);
+   const {data:asset,error}=await supabase.from("wealth_assets").insert({user_id:userId,name:names[code]||code,asset_type:"fund",ticker:code,currency:"CNY",current_price:unitCost,price_source:"legacy-import",price_as_of:null,notes:"从旧版基金持仓导入；请核对成本字段含义"}).select("*").single();
+   if(error||!asset){skipped++;continue;}
+   if(quantity>0){
+    const {error:txError}=await supabase.from("wealth_transactions").insert({user_id:userId,asset_id:asset.id,transaction_type:"BUY",trade_date:dateToday(),quantity,unit_price:unitCost,amount:quantity*unitCost,fee:0,note:"旧版持仓迁移；成本口径待用户核对"});
+    if(txError){await supabase.from("wealth_assets").delete().eq("id",asset.id).eq("user_id",userId);skipped++;continue;}
+   }
+   imported++;
+  }
+  setSaving(false);setMessage("旧持仓迁移完成："+imported+" 项导入，"+skipped+" 项跳过。原始旧数据未删除。请重点核对旧版成本字段是否为单位成本。");await load();
+ }
+
+ async function saveSnapshot(){
+  if(!userId)return;
+  const {error}=await supabase.from("wealth_daily_snapshots").upsert({user_id:userId,snapshot_date:dateToday(),total_assets:total,total_cost:cost,unrealized_pnl:unrealized,realized_pnl:realized,cash_balance:positions.filter(p=>p.asset.asset_type==="cash").reduce((s,p)=>s+p.marketValue,0),holdings:positions.map(p=>({asset_id:p.asset.id,name:p.asset.name,type:p.asset.asset_type,quantity:p.quantity,price:p.asset.current_price,market_value:p.marketValue,cost:p.cost})),data_status:positions.every(p=>p.asset.price_as_of)?"complete":"partial"},{onConflict:"user_id,snapshot_date"});
+  setMessage(error?"快照保存失败："+error.message:"今日资产快照已保存。");
+ }
+
+ if(loading)return <main className="min-h-screen bg-[#f5f7fb] p-8 text-sm text-slate-500">正在加载个人资产账本…</main>;
+ return <main className="min-h-screen bg-[#f5f7fb] text-slate-800">
+  <div className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8">
+   <header className="flex flex-wrap items-start justify-between gap-4">
+    <div><p className="text-[10px] font-bold tracking-[.24em] text-rose-500">WEIS · PRIVATE WEALTH</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">个人财富管理</h1><p className="mt-2 text-sm text-slate-500">以真实资产、交易流水和可核验估值为基础的投资管理终端</p></div>
+    <div className="flex flex-wrap gap-2"><button className={btn+" border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={()=>void importLegacy()} disabled={saving||!dbReady}>导入旧版基金持仓</button><button className={btn+" bg-slate-900 text-white hover:bg-slate-700"} onClick={()=>void refreshQuotes()} disabled={refreshing||!dbReady}>{refreshing?"更新行情中…":"更新可用行情"}</button></div>
+   </header>
+   {!dbReady&&<div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{message}</div>}
+   {message&&dbReady&&<div role="status" className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">{message}</div>}
+   <nav className="mt-6 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1">{([{id:"overview",label:"资产总览"},{id:"assets",label:"资产明细"},{id:"ledger",label:"交易账本"},{id:"analysis",label:"配置与风险"}] as const).map(x=><button key={x.id} onClick={()=>setTab(x.id)} className={"whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold transition "+(tab===x.id?"bg-[#C45B68] text-white":"text-slate-500 hover:bg-slate-50 hover:text-slate-900")}>{x.label}</button>)}</nav>
+   {tab==="overview"&&<>
+    <section className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Stat label="资产总市值" value={money(total)} note={positions.length+" 项有效资产"}/><Stat label="累计投入成本" value={money(cost)} note="按交易流水加权核算"/><Stat label="累计损益" value={money(totalPnl)} note={"收益率 "+pct(returnPct)} positive={totalPnl>=0}/><Stat label="已实现 / 浮动收益" value={money(realized)+" / "+money(unrealized)} note="不含未录入的外部现金流"/></section>
+    <section className="mt-5 grid gap-4 xl:grid-cols-[1.4fr_1fr]"><div className={card}><div className="flex items-center justify-between"><div><h2 className="font-semibold text-slate-900">资产配置</h2><p className="mt-1 text-xs text-slate-400">按当前估值计算；没有报价的资产可能低估总资产</p></div><button className="text-xs font-semibold text-rose-600" onClick={()=>setTab("analysis")}>查看风险分析 →</button></div>{allocation.length? <div className="mt-5 space-y-4">{allocation.map(x=><div key={x.label}><div className="mb-1.5 flex justify-between text-sm"><span className="font-medium text-slate-700">{x.label}</span><span className="tabular-nums text-slate-600">{money(x.value)} · {x.weight.toFixed(1)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#C45B68]" style={{width:x.weight+"%"}}/></div></div>)}</div>:<div className="py-12 text-center text-sm text-slate-400">还没有资产记录。先添加你的第一项资产。</div>}</div>
+     <div className={card}><h2 className="font-semibold text-slate-900">最近交易</h2><p className="mt-1 text-xs text-slate-400">所有资产变动都应进入账本</p><div className="mt-3 divide-y divide-slate-100">{recent.length?recent.map(t=><div key={t.id} className="flex items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium text-slate-800">{assets.find(a=>a.id===t.asset_id)?.name??"资产"}</p><p className="mt-1 text-xs text-slate-400">{TX_TYPES.find(x=>x.value===t.transaction_type)?.label} · {t.trade_date}</p></div><p className="text-sm font-semibold tabular-nums text-slate-700">{money(t.amount)}</p></div>):<p className="py-10 text-center text-sm text-slate-400">暂无交易记录</p>}</div><button onClick={()=>{setTab("ledger");setShowTxForm(true);}} className="mt-2 w-full rounded-lg bg-slate-50 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100">记一笔交易</button></div>
+    </section>
+    <section className={card+" mt-4"}><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">资产表现</h2><p className="mt-1 text-xs text-slate-400">按持仓成本与最新录入估值计算，尚未接入历史快照的收益曲线不会伪造</p></div><button className={btn+" border border-slate-200 bg-white text-slate-700"} onClick={()=>void saveSnapshot()}>保存今日快照</button></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">最大单项资产占比</p><p className="mt-1 text-lg font-semibold text-slate-900">{total>0?(Math.max(0,...positions.map(p=>p.marketValue))/total*100).toFixed(1)+"%":"—"}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">有自动行情代码的资产</p><p className="mt-1 text-lg font-semibold text-slate-900">{assets.filter(a=>a.ticker&&["fund","stock","etf"].includes(a.asset_type)).length} 项</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">估值时间</p><p className="mt-1 text-sm font-semibold text-slate-900">{assets.filter(a=>a.price_as_of).length}/{assets.filter(a=>!a.archived).length} 项有时间戳</p></div></div></section>
+   </>}
+   {tab==="assets"&&<section className={card+" mt-5"}><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">全部资产</h2><p className="mt-1 text-xs text-slate-400">基金、股票、ETF 支持代码行情查询；存款、债券、黄金等可维护独立估值</p></div><button className={btn+" bg-[#C45B68] text-white"} onClick={()=>setShowAssetForm(v=>!v)}>＋ 添加资产</button></div><div className="mt-4"><input className={input+" max-w-sm"} value={filter} onChange={e=>setFilter(e.target.value)} placeholder="搜索资产名称或代码"/></div>
+    {showAssetForm&&<div className="mt-4 rounded-xl border border-rose-100 bg-rose-50/40 p-4"><h3 className="font-semibold text-slate-900">新建资产及期初持仓</h3><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-xs text-slate-500">资产名称<input className={input+" mt-1"} value={assetForm.name} onChange={e=>setAssetForm({...assetForm,name:e.target.value})} placeholder="例如：沪深300ETF"/></label><label className="text-xs text-slate-500">资产类别<select className={input+" mt-1"} value={assetForm.asset_type} onChange={e=>setAssetForm({...assetForm,asset_type:e.target.value as AssetType})}>{TYPES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}</select></label><label className="text-xs text-slate-500">代码（可选）<input className={input+" mt-1"} value={assetForm.ticker} onChange={e=>setAssetForm({...assetForm,ticker:e.target.value})} placeholder="6位基金/股票代码"/></label><label className="text-xs text-slate-500">币种<select className={input+" mt-1"} value={assetForm.currency} onChange={e=>setAssetForm({...assetForm,currency:e.target.value})}><option>CNY</option><option>USD</option><option>HKD</option><option>JPY</option><option>EUR</option></select></label><label className="text-xs text-slate-500">当前持有数量<input className={input+" mt-1"} type="number" min="0" step="any" value={assetForm.quantity} onChange={e=>setAssetForm({...assetForm,quantity:e.target.value})} placeholder="没有持仓可填0"/></label><label className="text-xs text-slate-500">买入均价/单位成本<input className={input+" mt-1"} type="number" min="0" step="any" value={assetForm.unitCost} onChange={e=>setAssetForm({...assetForm,unitCost:e.target.value})} placeholder="初始成本"/></label><label className="text-xs text-slate-500">当前单价<input className={input+" mt-1"} type="number" min="0" step="any" value={assetForm.currentPrice} onChange={e=>setAssetForm({...assetForm,currentPrice:e.target.value})} placeholder="留空则使用成本价"/></label><label className="text-xs text-slate-500">机构/平台<input className={input+" mt-1"} value={assetForm.institution} onChange={e=>setAssetForm({...assetForm,institution:e.target.value})} placeholder="例如：支付宝/银行"/></label></div><textarea className={input+" mt-3"} value={assetForm.notes} onChange={e=>setAssetForm({...assetForm,notes:e.target.value})} placeholder="备注（可选）"/><div className="mt-3 flex justify-end gap-2"><button className={btn+" border border-slate-200 bg-white"} onClick={()=>setShowAssetForm(false)}>取消</button><button className={btn+" bg-slate-900 text-white"} disabled={saving} onClick={()=>void createAsset()}>{saving?"保存中…":"保存资产"}</button></div></div>}
+    <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[850px] text-left text-sm"><thead><tr className="border-b border-slate-200 text-xs text-slate-400"><th className="py-3">资产</th><th>类别</th><th>持有数量</th><th>当前单价</th><th>市值</th><th>累计成本</th><th>浮动盈亏</th><th>报价来源/时间</th></tr></thead><tbody>{filtered.map(p=><tr key={p.asset.id} className="border-b border-slate-100"><td className="py-3"><p className="font-semibold text-slate-800">{p.asset.name}</p><p className="text-xs text-slate-400">{p.asset.ticker??p.asset.institution??"—"}</p></td><td>{TYPES.find(t=>t.value===p.asset.asset_type)?.label}</td><td className="tabular-nums">{p.quantity.toLocaleString("zh-CN",{maximumFractionDigits:6})}</td><td>{money(p.asset.current_price)}</td><td className="font-medium">{money(p.marketValue)}</td><td>{money(p.cost)}</td><td className={tone(p.unrealized)}>{money(p.unrealized)}</td><td><p className="text-xs text-slate-600">{p.asset.price_source}</p><p className="text-[10px] text-slate-400">{dateTime(p.asset.price_as_of)}</p></td></tr>)}</tbody></table>{filtered.length===0&&<p className="py-12 text-center text-sm text-slate-400">没有匹配资产</p>}</div>
+   </section>}
+   {tab==="ledger"&&<section className={card+" mt-5"}><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">交易账本</h2><p className="mt-1 text-xs text-slate-400">记录每一笔申购、赎回、买卖、分红、利息和费用</p></div><button className={btn+" bg-[#C45B68] text-white"} onClick={()=>setShowTxForm(v=>!v)}>＋ 记一笔交易</button></div>
+    {showTxForm&&<div className="mt-4 rounded-xl border border-rose-100 bg-rose-50/40 p-4"><h3 className="font-semibold">新增交易记录</h3><div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><label className="text-xs text-slate-500">所属资产<select className={input+" mt-1"} value={txForm.asset_id} onChange={e=>setTxForm({...txForm,asset_id:e.target.value})}><option value="">选择资产</option>{assets.filter(a=>!a.archived).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label className="text-xs text-slate-500">交易类型<select className={input+" mt-1"} value={txForm.transaction_type} onChange={e=>setTxForm({...txForm,transaction_type:e.target.value as Tx["transaction_type"]})}>{TX_TYPES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}</select></label><label className="text-xs text-slate-500">交易日期<input className={input+" mt-1"} type="date" value={txForm.trade_date} onChange={e=>setTxForm({...txForm,trade_date:e.target.value})}/></label><label className="text-xs text-slate-500">数量<input className={input+" mt-1"} type="number" min="0" step="any" value={txForm.quantity} onChange={e=>setTxForm({...txForm,quantity:e.target.value})}/></label><label className="text-xs text-slate-500">成交单价<input className={input+" mt-1"} type="number" min="0" step="any" value={txForm.unit_price} onChange={e=>setTxForm({...txForm,unit_price:e.target.value})}/></label><label className="text-xs text-slate-500">成交金额（留空自动计算）<input className={input+" mt-1"} type="number" min="0" step="any" value={txForm.amount} onChange={e=>setTxForm({...txForm,amount:e.target.value})}/></label><label className="text-xs text-slate-500">手续费/费用<input className={input+" mt-1"} type="number" min="0" step="any" value={txForm.fee} onChange={e=>setTxForm({...txForm,fee:e.target.value})}/></label></div><input className={input+" mt-3"} value={txForm.note} onChange={e=>setTxForm({...txForm,note:e.target.value})} placeholder="交易备注"/><div className="mt-3 flex justify-end gap-2"><button className={btn+" border border-slate-200 bg-white"} onClick={()=>setShowTxForm(false)}>取消</button><button className={btn+" bg-slate-900 text-white"} disabled={saving} onClick={()=>void createTransaction()}>{saving?"保存中…":"保存交易"}</button></div></div>}
+    <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[780px] text-left text-sm"><thead><tr className="border-b border-slate-200 text-xs text-slate-400"><th className="py-3">日期</th><th>资产</th><th>类型</th><th>数量</th><th>单价</th><th>金额</th><th>费用</th><th>备注</th></tr></thead><tbody>{[...transactions].sort((a,b)=>b.trade_date.localeCompare(a.trade_date)).map(t=><tr key={t.id} className="border-b border-slate-100"><td className="py-3">{t.trade_date}</td><td>{assets.find(a=>a.id===t.asset_id)?.name??"—"}</td><td>{TX_TYPES.find(x=>x.value===t.transaction_type)?.label}</td><td>{n(t.quantity).toLocaleString("zh-CN",{maximumFractionDigits:6})}</td><td>{money(n(t.unit_price))}</td><td>{money(n(t.amount))}</td><td>{money(n(t.fee))}</td><td className="max-w-[160px] truncate text-xs text-slate-500">{t.note??"—"}</td></tr>)}</tbody></table>{transactions.length===0&&<p className="py-12 text-center text-sm text-slate-400">暂无交易流水。添加资产时可同时录入期初持仓。</p>}</div>
+   </section>}
+   {tab==="analysis"&&<section className="mt-5 grid gap-4 xl:grid-cols-2"><div className={card}><h2 className="font-semibold text-slate-900">资产配置与集中度</h2><p className="mt-1 text-xs text-slate-400">根据当前市值计算，现金与其他资产也纳入总资产</p><div className="mt-4 space-y-4">{allocation.map(x=><div key={x.label}><div className="flex justify-between text-sm"><span>{x.label}</span><b>{x.weight.toFixed(2)}%</b></div><div className="mt-1 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-[#C45B68]" style={{width:x.weight+"%"}}/></div></div>)}</div></div><div className={card}><h2 className="font-semibold text-slate-900">风险提示</h2><div className="mt-4 space-y-3 text-sm">{(total<=0?["尚无有效资产估值，无法计算组合风险。"]: [Math.max(0,...positions.map(p=>p.marketValue))/total>0.5?"单项资产占比超过50%，存在明显集中度风险。":"单项资产集中度未超过50%。",allocation.find(x=>x.label==="基金")?.weight??0>0?"基金资产需要进一步穿透底层行业与个股暴露。":"当前未识别到场外基金配置。",positions.some(p=>!p.asset.price_as_of)?"部分资产缺少报价时间戳，组合市值可能不完整。":"所有资产均有报价时间戳；仍需关注来源时效。",positions.some(p=>p.quantity<0)?"存在负持仓，请核对交易流水。":"未发现负持仓数量。"]).map((x,i)=><p key={i} className="rounded-xl bg-slate-50 p-3 text-slate-600">{x}</p>)}</div><p className="mt-4 text-xs leading-5 text-slate-400">本页为账本核算和规则型风险提示，不构成收益保证或自动交易指令。夏普、波动率、最大回撤和资金加权收益率需要连续历史估值及完整外部现金流数据后再计算。</p></div></section>}
+   <footer className="mt-6 flex flex-wrap justify-between gap-2 text-[11px] text-slate-400"><span>WeiS Private Wealth · Ledger v1.0</span><span>行情仅对可识别代码资产查询；其他资产请维护独立估值。</span></footer>
+  </div>
+ </main>;
+}
