@@ -32,6 +32,14 @@ const asIso = (v: unknown): string | null => {
   const parsed = new Date(raw);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 };
+async function mapLimit<T,R>(items:T[],limit:number,worker:(item:T)=>Promise<R>):Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
+    while(true){const index=cursor++;if(index>=items.length)return;results[index]=await worker(items[index]);}
+  }));
+  return results;
+}
 const fetchJson = async (url: string, headers: Record<string,string> = {}) => {
   const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(9000) });
   if (!response.ok) throw new Error("行情源 HTTP " + response.status);
@@ -124,19 +132,16 @@ export async function GET(request: NextRequest) {
   if (assetsError) return NextResponse.json({ error: assetsError.message }, { status: 500 });
   const assets = (assetsData ?? []) as Asset[];
   const marketAssets = assets.filter(a => a.ticker && ["fund","stock","etf"].includes(a.asset_type));
-  const quoteResults = await Promise.all(marketAssets.map(async asset => {
+  const quoteResults = await mapLimit(marketAssets, 5, async asset => {
     try { return { asset, quote: await getQuote(asset), error: null as string|null }; }
     catch (e) { return { asset, quote: null, error: e instanceof Error ? e.message : "报价失败" }; }
-  }));
+  });
   for (const result of quoteResults) {
     if (!result.quote) {
       errors.push({ asset_id: result.asset.id, name: result.asset.name, error: result.error ?? "报价失败" });
       unchanged++; continue;
     }
     const quote = result.quote;
-    result.asset.current_price = quote.price;
-    result.asset.price_source = quote.source;
-    result.asset.price_as_of = quote.time;
     const { error: updateError } = await supabase.from("wealth_assets").update({
       current_price: quote.price, price_source: quote.source, price_as_of: quote.time, updated_at: new Date().toISOString()
     }).eq("id", result.asset.id).eq("user_id", result.asset.user_id);
@@ -144,6 +149,9 @@ export async function GET(request: NextRequest) {
       errors.push({ asset_id: result.asset.id, name: result.asset.name, error: "资产估值写入失败："+updateError.message });
       unchanged++; continue;
     }
+    result.asset.current_price = quote.price;
+    result.asset.price_source = quote.source;
+    result.asset.price_as_of = quote.time;
     const { error: historyError } = await supabase.from("wealth_price_history").upsert({
       user_id: result.asset.user_id, asset_id: result.asset.id, price_date: runDate,
       price: quote.price, currency: result.asset.currency || "CNY",
@@ -167,7 +175,7 @@ export async function GET(request: NextRequest) {
     const totalCost = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.cost,0);
     const realized = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.realized,0);
     const unrealized = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.unrealized,0);
-    const hasMissing = userAssets.some(a => !a.price_as_of);
+    const hasMissing = userAssets.some(a => !a.price_as_of || Number(a.current_price) <= 0);
     const hasStale = userAssets.some(a => {
       if (!a.price_as_of) return false;
       const age = (Date.now()-new Date(a.price_as_of).getTime())/86400000;
