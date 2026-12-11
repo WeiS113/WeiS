@@ -191,7 +191,7 @@ export default function WealthCenter(){
  }
 
  async function updateManualPrice(asset:Asset){
-  const raw=priceDrafts[asset.id];const price=Number(raw);
+  const raw=priceDrafts[asset.id]??String(asset.current_price);const price=Number(raw);
   if(raw===undefined||raw.trim()===""||!Number.isFinite(price)||price<0){setMessage("请输入有效的非负估值。");return;}
   const fxRaw=fxDrafts[asset.id]??String(asset.fx_to_cny||1);const fx=Number(fxRaw);
   if(!Number.isFinite(fx)||fx<=0){setMessage("人民币汇率必须大于 0。");return;}
