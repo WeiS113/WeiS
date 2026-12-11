@@ -17,6 +17,8 @@ on:
       - "components/WealthDataQuality.tsx"
       - "components/MyHoldings.tsx"
       - "lib/supabase.ts"
+      - "lib/wealth-calculations.ts"
+      - "lib/wealth-calculations.test.mjs"
       - "supabase/migrations/**"
       - "package.json"
       - "package-lock.json"
@@ -55,6 +57,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Test wealth calculations
+        run: npm run test:wealth
       - name: Build Next.js
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co

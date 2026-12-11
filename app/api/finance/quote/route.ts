@@ -7,13 +7,10 @@ function num(v: unknown): number | null {
   const n = Number(v); return Number.isFinite(n) ? n : null;
 }
 function quoteTime(v: unknown): string | null {
-  const s = String(v ?? "");
-  if (/^\d{12,14}$/.test(s) && /^20\d{2}/.test(s))
-    return s.slice(0,4) + "-" + s.slice(4,6) + "-" + s.slice(6,8) + " " + s.slice(8,10) + ":" + s.slice(10,12);
-  if (/^\d{10}$/.test(s)) {
-    const d = new Date(Number(s) * 1000);
-    return Number.isNaN(d.getTime()) ? null : d.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
-  }
+  const s=String(v??"").trim();
+  if(s.length===10&&s.startsWith("20")&&s[4]==="-"){const d=new Date(s+"T16:00:00+08:00");return Number.isNaN(d.getTime())?null:d.toISOString();}
+  if((s.length===12||s.length===14)&&s.startsWith("20")&&[...s].every(c=>c>="0"&&c<="9")){const d=new Date(s.slice(0,4)+"-"+s.slice(4,6)+"-"+s.slice(6,8)+"T"+s.slice(8,10)+":"+s.slice(10,12)+":00+08:00");return Number.isNaN(d.getTime())?null:d.toISOString();}
+  if(s.length===10&&[...s].every(c=>c>="0"&&c<="9")){const d=new Date(Number(s)*1000);return Number.isNaN(d.getTime())?null:d.toISOString();}
   return null;
 }
 

@@ -5,18 +5,20 @@ import { supabase } from "../lib/supabase";
 
 type Holding = { asset_id?: string; name?: string; type?: string; market_value?: number | string; cost?: number | string };
 type Snapshot = {
-  id: string; snapshot_date: string; total_assets: number | string; liabilities: number | string;
+  id: string; snapshot_date: string; created_at: string; total_assets: number | string; liabilities: number | string;
   net_worth: number | string; total_cost: number | string; unrealized_pnl: number | string;
   realized_pnl: number | string; cash_balance: number | string;
   data_status: "complete" | "partial" | "stale"; holdings?: Holding[] | string;
 };
-type CashFlow = { transaction_type: "CASH_IN" | "CASH_OUT"; trade_date: string; amount: number | string; fx_rate: number | string };
+type CashFlow = { transaction_type: "CASH_IN" | "CASH_OUT"; trade_date: string; created_at: string; amount: number | string; fx_rate: number | string };
 const num = (v: number | string | undefined) => Number.isFinite(Number(v)) ? Number(v) : 0;
 const cny = (v: number) => "¥" + v.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 const dayGap = (a: string, b: string) => Math.round((new Date(b + "T00:00:00").getTime() - new Date(a + "T00:00:00").getTime()) / 86400000);
 
 function xirr(flows: { date: string; value: number }[]): number | null {
   if (flows.length < 2 || !flows.some(x => x.value < 0) || !flows.some(x => x.value > 0)) return null;
+  const dates = flows.map(flow => new Date(flow.date + "T00:00:00").getTime());
+  if (!dates.every(Number.isFinite) || Math.max(...dates) - Math.min(...dates) < 86400000) return null;
   const origin = Math.min(...flows.map(x => new Date(x.date + "T00:00:00").getTime()));
   const npv = (rate: number) => flows.reduce((sum, f) => {
     const years = (new Date(f.date + "T00:00:00").getTime() - origin) / (365 * 86400000);
@@ -66,10 +68,10 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
       setLoading(true);
       const [snapshotResult, flowResult] = await Promise.all([
         supabase.from("wealth_daily_snapshots")
-          .select("id,snapshot_date,total_assets,liabilities,net_worth,total_cost,unrealized_pnl,realized_pnl,cash_balance,data_status,holdings")
+          .select("id,snapshot_date,created_at,total_assets,liabilities,net_worth,total_cost,unrealized_pnl,realized_pnl,cash_balance,data_status,holdings")
           .eq("user_id", userId).order("snapshot_date", { ascending: false }).limit(1000),
         supabase.from("wealth_transactions")
-          .select("transaction_type,trade_date,amount,fx_rate")
+          .select("transaction_type,trade_date,created_at,amount,fx_rate")
           .eq("user_id", userId).in("transaction_type", ["CASH_IN", "CASH_OUT"])
           .order("trade_date", { ascending: true }).limit(5000)
       ]);
@@ -95,38 +97,25 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
     const recentBase = [...rows].reverse().find(x => dayGap(x.snapshot_date, last.snapshot_date) >= 30) ?? first;
     const thirtyChange = latest - num(recentBase.net_worth);
 
-    const flowsByDate = new Map<string, number>();
-    for (const f of flows) {
-      const signed = num(f.amount) * num(f.fx_rate || 1) * (f.transaction_type === "CASH_IN" ? 1 : -1);
-      flowsByDate.set(f.trade_date, (flowsByDate.get(f.trade_date) ?? 0) + signed);
-    }
-
-    // XIRR starts from the first recorded net-worth snapshot, then applies only
-    // external flows after that baseline. This avoids treating pre-history flows as new contributions.
-    const xirrFlows = [{ date: first.snapshot_date, value: -initial }];
-    for (const f of flows.filter(x => x.trade_date > first.snapshot_date && x.trade_date <= last.snapshot_date)) {
-      xirrFlows.push({
-        date: f.trade_date,
-        value: num(f.amount) * num(f.fx_rate || 1) * (f.transaction_type === "CASH_IN" ? -1 : 1)
-      });
-    }
-    xirrFlows.push({ date: last.snapshot_date, value: latest });
-    const annualXirr = xirr(xirrFlows);
-
-    const relevantFlows = flows.filter(f => f.trade_date > first.snapshot_date && f.trade_date <= last.snapshot_date);
-    const dateSet = new Set(rows.map(r => r.snapshot_date));
-    const twrCovered = relevantFlows.every(f => dateSet.has(f.trade_date));
-    let twrIndex = 1;
-    if (rows.length > 1 && twrCovered) {
-      for (let i = 1; i < rows.length; i++) {
-        const previous = num(rows[i - 1].net_worth), current = num(rows[i].net_worth);
-        const externalFlow = flowsByDate.get(rows[i].snapshot_date) ?? 0;
-        if (previous <= 0) { twrIndex = NaN; break; }
-        twrIndex *= 1 + (current - externalFlow - previous) / previous;
+    const snapshotTime=(row:Snapshot)=>new Date(row.created_at).getTime();
+    const relevantFlows=flows.filter(flow=>new Date(flow.created_at).getTime()>snapshotTime(first)&&new Date(flow.created_at).getTime()<=snapshotTime(last)&&flow.trade_date>=first.snapshot_date&&flow.trade_date<=last.snapshot_date);
+    const xirrFlows=[{date:first.snapshot_date,value:-initial}];
+    for(const flow of relevantFlows)xirrFlows.push({date:flow.trade_date,value:num(flow.amount)*num(flow.fx_rate||1)*(flow.transaction_type==="CASH_IN"?-1:1)});
+    xirrFlows.push({date:last.snapshot_date,value:latest});
+    const annualXirr=xirr(xirrFlows);
+    const twrCovered=relevantFlows.every(flow=>rows.some(row=>row.snapshot_date>=flow.trade_date&&Number.isFinite(snapshotTime(row))&&snapshotTime(row)>=new Date(flow.created_at).getTime()));
+    let twrIndex=1;
+    if(rows.length>1&&twrCovered){
+      for(let i=1;i<rows.length;i++){
+        const previous=num(rows[i-1].net_worth),current=num(rows[i].net_worth),previousTime=snapshotTime(rows[i-1]),currentTime=snapshotTime(rows[i]);
+        const flow=relevantFlows.filter(item=>{const time=new Date(item.created_at).getTime();return time>previousTime&&time<=currentTime;})
+          .reduce((sum,item)=>sum+num(item.amount)*num(item.fx_rate||1)*(item.transaction_type==="CASH_IN"?1:-1),0);
+        if(previous<=0){twrIndex=NaN;break;}
+        twrIndex*=1+(current-flow-previous)/previous;
       }
-    } else twrIndex = NaN;
-    const elapsedDays = Math.max(1, dayGap(first.snapshot_date, last.snapshot_date));
-    const twrAnnual = Number.isFinite(twrIndex) && twrIndex > 0 ? Math.pow(twrIndex, 365 / elapsedDays) - 1 : null;
+    }else twrIndex=NaN;
+    const elapsedDays=Math.max(1,dayGap(first.snapshot_date,last.snapshot_date));
+    const twrAnnual=Number.isFinite(twrIndex)&&twrIndex>0?Math.pow(twrIndex,365/elapsedDays)-1:null;
 
     // Volatility/Sharpe are shown only for a complete daily series. Sparse manual
     // snapshots are not a valid substitute for daily returns.
@@ -136,7 +125,9 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
       for (let i = 1; i < rows.length; i++) {
         const previous = num(rows[i - 1].net_worth);
         if (previous <= 0) { dailyReturns.length = 0; break; }
-        const flow = flowsByDate.get(rows[i].snapshot_date) ?? 0;
+        const previousTime = snapshotTime(rows[i - 1]), currentTime = snapshotTime(rows[i]);
+        const flow = relevantFlows.filter(item => { const time = new Date(item.created_at).getTime(); return time > previousTime && time <= currentTime; })
+          .reduce((sum, item) => sum + num(item.amount) * num(item.fx_rate || 1) * (item.transaction_type === "CASH_IN" ? 1 : -1), 0);
         dailyReturns.push((num(rows[i].net_worth) - flow) / previous - 1);
       }
     }

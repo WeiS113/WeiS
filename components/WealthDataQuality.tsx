@@ -17,6 +17,7 @@ const num = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
 const daysOld = (value: string) => Math.floor((Date.now() - new Date(value).getTime()) / 86400000);
 const money = (v: number) => "¥" + v.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+const settlementMeta=(note:string|null)=>{if(!note)return null;const start=note.lastIndexOf("[[WEIS_SETTLEMENT:");if(start<0)return null;const [groupId,leg]=note.slice(start+18).split("]]")[0].split(":");return groupId&&(leg==="PRIMARY"||leg==="CASH")?{groupId,leg}:null;};
 
 export default function WealthDataQuality({ userId, assets, transactions, refreshKey }: {
   userId: string; assets: Asset[]; transactions: Tx[]; refreshKey: number;
@@ -62,6 +63,7 @@ export default function WealthDataQuality({ userId, assets, transactions, refres
           result.push({ level: "warning", title: "估值可能过期", detail: asset.name + " 的估值已 " + age + " 天未更新（建议阈值 " + threshold + " 天）。", assetId: asset.id });
         }
       }
+      if(asset.asset_type==="cash"&&Math.abs(num(asset.current_price)-1)>1e-8)result.push({level:"error",title:"现金账户单位价格异常",detail:asset.name+" 的现金账户单位价格应固定为 1。",assetId:asset.id});
       if (num(asset.current_price) <= 0) {
         result.push({ level: "warning", title: "当前单价为零", detail: asset.name + " 的当前单价为 0；若仍有持仓，资产市值会被计为 0。", assetId: asset.id });
       }
@@ -75,7 +77,11 @@ export default function WealthDataQuality({ userId, assets, transactions, refres
       if (group.length > 1) result.push({ level: "warning", title: "资产代码重复", detail: key + " 被多项资产重复使用：" + group.map(a => a.name).join("、") + "。" });
     }
 
-    const sorted = [...transactions].sort((a, b) => a.trade_date.localeCompare(b.trade_date));
+    const sorted=[...transactions].sort((a,b)=>a.trade_date.localeCompare(b.trade_date));
+    const settlementGroups=new Map<string,{primary:Tx[];cash:Tx[]}>();
+    for(const tx of sorted){const meta=settlementMeta(tx.note);if(!meta)continue;const group=settlementGroups.get(meta.groupId)??{primary:[],cash:[]};group[meta.leg==="PRIMARY"?"primary":"cash"].push(tx);settlementGroups.set(meta.groupId,group);}
+    for(const [groupId,group] of settlementGroups){if(group.primary.length!==1||group.cash.length!==1)result.push({level:"error",title:"现金结算分录不完整",detail:"关联组 "+groupId.slice(0,8)+" 缺少唯一的主交易或现金分录。"});else if(byId.get(group.cash[0].asset_id)?.asset_type!=="cash")result.push({level:"error",title:"结算账户类别错误",detail:"关联组 "+groupId.slice(0,8)+" 的结算分录没有记入现金账户。"});}
+    for(const tx of transactions){const asset=byId.get(tx.asset_id);if(!asset||settlementMeta(tx.note))continue;if(asset.asset_type!=="cash"&&["BUY","SELL","INCOME","FEE"].includes(tx.transaction_type))result.push({level:"warning",title:"历史交易缺少现金结算",detail:asset.name+" 在 "+tx.trade_date+" 的 "+tx.transaction_type+" 记录没有关联现金结算分录；请核对历史现金余额。",assetId:asset.id});}
     const quantityByAsset = new Map<string, number>();
     for (const tx of sorted) {
       const asset = byId.get(tx.asset_id);
@@ -90,15 +96,13 @@ export default function WealthDataQuality({ userId, assets, transactions, refres
         result.push({ level: "error", title: "交易汇率无效", detail: asset.name + " 在 " + tx.trade_date + " 的交易汇率不大于 0。", assetId: asset.id });
       }
       let quantity = quantityByAsset.get(tx.asset_id) ?? 0;
-      if (tx.transaction_type === "BUY" || tx.transaction_type === "ADJUSTMENT") quantity += num(tx.quantity);
-      else if (tx.transaction_type === "CASH_IN") quantity += num(tx.amount);
-      else if (tx.transaction_type === "SELL") {
-        if (num(tx.quantity) > quantity + 1e-8) result.push({ level: "error", title: "卖出超过账面持仓", detail: asset.name + " 在 " + tx.trade_date + " 卖出 " + tx.quantity + "，当时账面数量仅 " + quantity + "。", assetId: asset.id });
-        quantity = Math.max(0, quantity - num(tx.quantity));
-      } else if (tx.transaction_type === "CASH_OUT") {
-        if (num(tx.amount) > quantity + 1e-8) result.push({ level: "error", title: "现金转出超过余额", detail: asset.name + " 在 " + tx.trade_date + " 转出 " + tx.amount + "，当时账面余额仅 " + quantity + "。", assetId: asset.id });
-        quantity = Math.max(0, quantity - num(tx.amount));
-      }
+      if((tx.transaction_type==="CASH_IN"||tx.transaction_type==="CASH_OUT")&&asset.asset_type!=="cash")result.push({level:"error",title:"外部资金流未记入现金账户",detail:asset.name+" 的外部转入/转出应关联现金类别资产。",assetId:asset.id});
+      if(tx.transaction_type==="BUY"||tx.transaction_type==="ADJUSTMENT")quantity+=num(tx.quantity);
+      else if(tx.transaction_type==="CASH_IN")quantity+=Math.max(0,num(tx.amount)-num(tx.fee));
+      else if(tx.transaction_type==="INCOME"&&asset.asset_type==="cash")quantity+=Math.max(0,num(tx.amount)-num(tx.fee));
+      else if(tx.transaction_type==="FEE"&&asset.asset_type==="cash"){const feeAmount=num(tx.amount)+num(tx.fee);if(feeAmount>quantity+1e-8)result.push({level:"error",title:"现金费用超过余额",detail:asset.name+" 在 "+tx.trade_date+" 的费用超过当时现金余额。",assetId:asset.id});quantity=Math.max(0,quantity-feeAmount);}
+      else if(tx.transaction_type==="SELL"){if(num(tx.quantity)>quantity+1e-8)result.push({level:"error",title:"卖出超过账面持仓",detail:asset.name+" 在 "+tx.trade_date+" 卖出 "+tx.quantity+"，当时账面数量仅 "+quantity+"。",assetId:asset.id});quantity=Math.max(0,quantity-num(tx.quantity));}
+      else if(tx.transaction_type==="CASH_OUT"){if(num(tx.amount)+num(tx.fee)>quantity+1e-8)result.push({level:"error",title:"现金转出超过余额",detail:asset.name+" 在 "+tx.trade_date+" 转出金额及费用超过当时账面余额 "+quantity+"。",assetId:asset.id});quantity=Math.max(0,quantity-num(tx.amount)-num(tx.fee));}
       quantityByAsset.set(tx.asset_id, quantity);
     }
 

@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
+import { calculateAssetPosition } from "../../../../lib/wealth-calculations";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,10 +13,10 @@ type Asset = {
 };
 type Tx = {
   id: string; user_id: string; asset_id: string; transaction_type: string;
-  trade_date: string; quantity: number; unit_price: number; amount: number;
+  trade_date: string; created_at?: string | null; quantity: number; unit_price: number; amount: number;
   fee: number; fx_rate: number;
 };
-type Quote = { price: number; time: string; source: string; name?: string };
+type Quote = { price: number; time: string | null; source: string; name?: string };
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
 const num = (v: unknown): number | null => {
   if (v === null || v === undefined || v === "" || v === "-") return null;
@@ -56,7 +57,7 @@ async function getQuote(asset: Asset): Promise<Quote> {
       const data = payload?.Datas;
       const price = num(data?.DWJZ);
       if (String(data?.FCODE ?? "") === code && price !== null && price > 0) {
-        const time = asIso(data?.FSRQ || data?.JZRQ) ?? new Date().toISOString();
+        const time = asIso(data?.FSRQ || data?.JZRQ);
         return { price, time, source: "东方财富·最新公布净值", name: String(data?.SHORTNAME ?? code) };
       }
     } catch { /* try published NAV history below */ }
@@ -86,29 +87,7 @@ async function getQuote(asset: Asset): Promise<Quote> {
   let time: string | null = null;
   if (/^\d{10}$/.test(rawTime)) time = new Date(Number(rawTime)*1000).toISOString();
   else time = asIso(rawTime);
-  return { price, time: time ?? new Date().toISOString(), source: "东方财富行情（可能延迟）", name: String(data?.f58 ?? code) };
-}
-
-function buildPosition(asset: Asset, rows: Tx[]) {
-  let quantity = 0, cost = 0, realized = 0;
-  for (const tx of rows.filter(t => t.asset_id === asset.id).sort((a,b) => a.trade_date.localeCompare(b.trade_date))) {
-    const q = Number(tx.quantity) || 0, amount = Number(tx.amount) || 0;
-    const fee = Number(tx.fee) || 0, fx = Number(tx.fx_rate) || 1;
-    if (tx.transaction_type === "BUY") { quantity += q; cost += (amount > 0 ? amount + fee : q*(Number(tx.unit_price)||0)+fee)*fx; }
-    else if (tx.transaction_type === "SELL") {
-      const avg = quantity > 0 ? cost/quantity : 0, soldCost = Math.min(quantity,q)*avg;
-      realized += ((amount > 0 ? amount : q*(Number(tx.unit_price)||0))-fee)*fx-soldCost;
-      quantity = Math.max(0,quantity-q); cost = Math.max(0,cost-soldCost);
-    } else if (tx.transaction_type === "CASH_IN") { quantity += amount; cost += amount*fx; }
-    else if (tx.transaction_type === "CASH_OUT") {
-      const out = Math.min(quantity,amount), avg = quantity > 0 ? cost/quantity : 0;
-      quantity = Math.max(0,quantity-out); cost = Math.max(0,cost-out*avg);
-    } else if (tx.transaction_type === "INCOME") realized += (amount-fee)*fx;
-    else if (tx.transaction_type === "FEE") realized -= (amount+fee)*fx;
-    else if (tx.transaction_type === "ADJUSTMENT") { quantity += q; cost += (amount > 0 ? amount : q*(Number(tx.unit_price)||0))*fx; }
-  }
-  const value = quantity*(Number(asset.current_price)||0)*(Number(asset.fx_to_cny)||1);
-  return { quantity, cost, value, realized, unrealized: value-cost };
+  return { price, time, source: "东方财富行情（可能延迟）", name: String(data?.f58 ?? code) };
 }
 
 export async function GET(request: NextRequest) {
@@ -164,20 +143,21 @@ export async function GET(request: NextRequest) {
   const userIds = [...new Set(assets.map(a => a.user_id))];
   for (const userId of userIds) {
     const { data: txData, error: txError } = await supabase.from("wealth_transactions")
-      .select("id,user_id,asset_id,transaction_type,trade_date,quantity,unit_price,amount,fee,fx_rate")
+      .select("id,user_id,asset_id,transaction_type,trade_date,created_at,quantity,unit_price,amount,fee,fx_rate")
       .eq("user_id", userId).order("trade_date", { ascending: true });
     if (txError) { errors.push({ asset_id: "user:"+userId, name: "用户账本", error: txError.message }); continue; }
     const userAssets = assets.filter(a => a.user_id === userId);
     const userTx = (txData ?? []) as Tx[];
-    const positions = userAssets.map(a => ({ asset:a, ...buildPosition(a,userTx) }));
-    const totalAssets = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.value,0);
-    const liabilities = positions.filter(p => p.asset.asset_type === "liability").reduce((s,p)=>s+p.value,0);
+    const positions = userAssets.map(a => ({ asset:a, ...calculateAssetPosition(a,userTx) }));
+    const totalAssets = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.marketValue,0);
+    const liabilities = positions.filter(p => p.asset.asset_type === "liability").reduce((s,p)=>s+p.marketValue,0);
     const totalCost = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.cost,0);
     const realized = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.realized,0);
     const unrealized = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.unrealized,0);
-    const hasMissing = userAssets.some(a => !a.price_as_of || Number(a.current_price) <= 0);
-    const hasStale = userAssets.some(a => {
-      if (!a.price_as_of) return false;
+    const hasMissing = positions.some(p => p.quantity > 0 && (!p.asset.price_as_of || Number(p.asset.current_price) <= 0));
+    const hasStale = positions.some(p => {
+      const a=p.asset;
+      if (p.quantity <= 0 || !a.price_as_of) return false;
       const age = (Date.now()-new Date(a.price_as_of).getTime())/86400000;
       const threshold = a.ticker && ["fund","stock","etf"].includes(a.asset_type) ? 7 : 30;
       return !Number.isFinite(age) || age > threshold;
@@ -186,9 +166,9 @@ export async function GET(request: NextRequest) {
     const snapshot = {
       user_id:userId, snapshot_date:runDate, total_assets:totalAssets, liabilities, net_worth:totalAssets-liabilities,
       total_cost:totalCost, unrealized_pnl:unrealized, realized_pnl:realized,
-      cash_balance:positions.filter(p=>p.asset.asset_type==="cash").reduce((s,p)=>s+p.value,0),
-      holdings:positions.map(p=>({asset_id:p.asset.id,name:p.asset.name,type:p.asset.asset_type,quantity:p.quantity,price:p.asset.current_price,currency:p.asset.currency,fx_to_cny:p.asset.fx_to_cny,market_value:p.value,cost:p.cost})),
-      data_status:dataStatus
+      cash_balance:positions.filter(p=>p.asset.asset_type==="cash").reduce((s,p)=>s+p.marketValue,0),
+      holdings:positions.map(p=>({asset_id:p.asset.id,name:p.asset.name,type:p.asset.asset_type,quantity:p.quantity,price:p.asset.current_price,currency:p.asset.currency,fx_to_cny:p.asset.fx_to_cny,market_value:p.marketValue,cost:p.cost})),
+      data_status:dataStatus, created_at:new Date().toISOString()
     };
     const { error: snapshotError } = await supabase.from("wealth_daily_snapshots").upsert(snapshot,{onConflict:"user_id,snapshot_date"});
     if (snapshotError) errors.push({ asset_id:"user:"+userId, name:"每日快照", error:snapshotError.message });
