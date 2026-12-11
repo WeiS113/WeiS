@@ -9,6 +9,7 @@ type AssetType = "cash"|"deposit"|"fund"|"stock"|"etf"|"bond"|"gold"|"overseas"|
 type Asset = {id:string;name:string;asset_type:AssetType;ticker:string|null;currency:string;fx_to_cny:number;current_price:number;price_source:string;price_as_of:string|null;institution:string|null;notes:string|null;archived:boolean};
 type Tx = {id:string;asset_id:string;transaction_type:"BUY"|"SELL"|"INCOME"|"FEE"|"ADJUSTMENT"|"CASH_IN"|"CASH_OUT";trade_date:string;quantity:number;unit_price:number;amount:number;fee:number;fx_rate:number;note:string|null};
 type Position = {asset:Asset;quantity:number;cost:number;marketValue:number;unrealized:number;realized:number;returnPct:number|null;lastTrade:string|null};
+type AutomationStatus = {service_configured:boolean;job_log_table_ready:boolean;job_log_error:string|null;last_run:{run_date:string;status:"success"|"partial"|"failed";completed_at:string|null;summary:Record<string,unknown>|null}|null;latest_snapshot:{snapshot_date:string;data_status:string;net_worth:number;created_at:string}|null;quote_summary:{supported_assets:number;priced_assets:number;latest_price_as_of:string|null}};
 const TYPES:{value:AssetType;label:string}[]=[{value:"cash",label:"现金"},{value:"deposit",label:"存款/理财"},{value:"fund",label:"场外基金"},{value:"stock",label:"股票"},{value:"etf",label:"ETF"},{value:"bond",label:"债券"},{value:"gold",label:"黄金/商品"},{value:"overseas",label:"海外资产"},{value:"crypto",label:"数字资产"},{value:"liability",label:"负债/贷款"},{value:"other",label:"其他资产"}];
 const TX_TYPES=[{value:"BUY",label:"买入/申购"},{value:"SELL",label:"卖出/赎回"},{value:"INCOME",label:"分红/利息收入"},{value:"FEE",label:"手续费/费用"},{value:"ADJUSTMENT",label:"份额调整"},{value:"CASH_IN",label:"外部资金转入"},{value:"CASH_OUT",label:"外部资金转出"}] as const;
 const n=(v:unknown)=>{const x=Number(v);return Number.isFinite(x)?x:0;};
@@ -64,6 +65,7 @@ export default function WealthCenter(){
  const [refreshing,setRefreshing]=useState(false);
  const [message,setMessage]=useState("");
  const [dbReady,setDbReady]=useState(true);
+ const [automationStatus,setAutomationStatus]=useState<AutomationStatus|null>(null);
  const [snapshotVersion,setSnapshotVersion]=useState(0);
  const [assetForm,setAssetForm]=useState({name:"",asset_type:"fund" as AssetType,ticker:"",currency:"CNY",fxRate:"1",quantity:"",unitCost:"",currentPrice:"",institution:"",notes:""});
  const [txForm,setTxForm]=useState({asset_id:"",transaction_type:"BUY" as Tx["transaction_type"],trade_date:dateToday(),quantity:"",unit_price:"",amount:"",fee:"0",fx_rate:"1",note:""});
@@ -78,6 +80,14 @@ export default function WealthCenter(){
   const {data:{user},error:authError}=await supabase.auth.getUser();
   if(authError||!user){setLoading(false);setMessage("登录状态不可用，请重新登录。");return;}
   setUserId(user.id);
+  const {data:{session}}=await supabase.auth.getSession();
+  if(session?.access_token){
+   try{
+    const statusResponse=await fetch("/api/wealth/status",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store"});
+    if(statusResponse.ok)setAutomationStatus(await statusResponse.json() as AutomationStatus);
+    else setAutomationStatus(null);
+   }catch{setAutomationStatus(null);}
+  }else setAutomationStatus(null);
   const [a,t]=await Promise.all([
    supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
    supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true})
@@ -107,6 +117,7 @@ export default function WealthCenter(){
   return [...groups.entries()].map(([label,value])=>({label,value,weight:total>0?value/total*100:0})).sort((a,b)=>b.value-a.value);
  },[positions,total]);
  const recent=useMemo(()=>[...transactions].sort((a,b)=>b.trade_date.localeCompare(a.trade_date)).slice(0,8),[transactions]);
+ const automationLabel=!automationStatus?"状态暂不可用":!automationStatus.service_configured?"待配置服务端密钥":!automationStatus.job_log_table_ready?"待执行日志表迁移":!automationStatus.last_run?"尚无后台执行记录":automationStatus.last_run.status==="success"?"最近一次执行成功":automationStatus.last_run.status==="partial"?"最近一次执行部分成功":"最近一次执行失败";
  const filtered=positions.filter(p=>(p.asset.name+" "+(p.asset.ticker??"")).toLowerCase().includes(filter.toLowerCase()));
  const snapshotPayload=useMemo(()=>{
   const activeAssets=assets.filter(a=>!a.archived);
@@ -247,6 +258,11 @@ export default function WealthCenter(){
      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-slate-900">每日估值</h2><p className="mt-1 text-xs text-slate-400">后台每天 09:30（北京时间）自动更新支持的行情并生成净资产快照；进入页面也可手动刷新</p></div><span className="rounded-full bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">{refreshing?"正在更新行情": "估值日期 "+dateToday()}</span></div>
      <div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">今日总资产估值</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{money(total)}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">可自动查询的市场资产</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{assets.filter(a=>!a.archived&&a.ticker&&["fund","stock","etf"].includes(a.asset_type)).length} 项</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">有估值时间的资产</p><p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{assets.filter(a=>!a.archived&&a.price_as_of).length}/{assets.filter(a=>!a.archived).length} 项</p></div></div>
      <p className="mt-3 text-xs leading-5 text-slate-500">自动行情仅覆盖填写了有效代码的场外基金、股票及 ETF；银行存款、现金、债券、黄金、海外及其他资产需手动维护价格/汇率。基金净值以公开披露的最新净值为准，非实时盘中估值。后台任务会写入每日估值和执行日志；基金使用最新公布净值，股票/ETF 行情可能延迟。未配置后台密钥或未执行日志迁移时，定时任务不会正常运行。</p>
+     <div className="mt-3 grid gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3">
+      <div><p className="text-xs text-slate-400">后台任务状态</p><p className="mt-1 text-sm font-semibold text-slate-800">{automationLabel}</p><p className="mt-1 text-[11px] text-slate-400">{automationStatus?.last_run?.completed_at?dateTime(automationStatus.last_run.completed_at):automationStatus?.job_log_error??"尚未读取到执行记录"}</p></div>
+      <div><p className="text-xs text-slate-400">最近资产快照</p><p className="mt-1 text-sm font-semibold text-slate-800">{automationStatus?.latest_snapshot?.snapshot_date??"暂无快照"}</p><p className="mt-1 text-[11px] text-slate-400">{automationStatus?.latest_snapshot?.data_status==="complete"?"数据完整":automationStatus?.latest_snapshot?.data_status==="stale"?"存在过期估值":automationStatus?.latest_snapshot?.data_status==="partial"?"部分资产缺少估值":"等待快照"}</p></div>
+      <div><p className="text-xs text-slate-400">行情覆盖情况</p><p className="mt-1 text-sm font-semibold text-slate-800">{automationStatus?.quote_summary?.priced_assets??0}/{automationStatus?.quote_summary?.supported_assets??0} 项有有效行情</p><p className="mt-1 text-[11px] text-slate-400">最新报价时间：{dateTime(automationStatus?.quote_summary?.latest_price_as_of??null)}</p></div>
+     </div>
     </section>
     <section className="mt-5 grid gap-4 xl:grid-cols-[1.4fr_1fr]"><div className={card}><div className="flex items-center justify-between"><div><h2 className="font-semibold text-slate-900">资产配置</h2><p className="mt-1 text-xs text-slate-400">按当前估值计算；没有报价的资产可能低估总资产</p></div><button className="text-xs font-semibold text-rose-600" onClick={()=>setTab("analysis")}>查看风险分析 →</button></div>{allocation.length? <div className="mt-5 space-y-4">{allocation.map(x=><div key={x.label}><div className="mb-1.5 flex justify-between text-sm"><span className="font-medium text-slate-700">{x.label}</span><span className="tabular-nums text-slate-600">{money(x.value)} · {x.weight.toFixed(1)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#C45B68]" style={{width:x.weight+"%"}}/></div></div>)}</div>:<div className="py-12 text-center text-sm text-slate-400">还没有资产记录。先添加你的第一项资产。</div>}</div>
      <div className={card}><h2 className="font-semibold text-slate-900">最近交易</h2><p className="mt-1 text-xs text-slate-400">所有资产变动都应进入账本</p><div className="mt-3 divide-y divide-slate-100">{recent.length?recent.map(t=><div key={t.id} className="flex items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium text-slate-800">{assets.find(a=>a.id===t.asset_id)?.name??"资产"}</p><p className="mt-1 text-xs text-slate-400">{TX_TYPES.find(x=>x.value===t.transaction_type)?.label} · {t.trade_date}</p></div><p className="text-sm font-semibold tabular-nums text-slate-700">{money(t.amount)}</p></div>):<p className="py-10 text-center text-sm text-slate-400">暂无交易记录</p>}</div><button onClick={()=>{setTab("ledger");setShowTxForm(true);}} className="mt-2 w-full rounded-lg bg-slate-50 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100">记一笔交易</button></div>
