@@ -169,8 +169,9 @@ export default function WealthCenter(){
    if(data){codes=Array.isArray(data.codes)?data.codes:[];names=data.names??{};holdings=data.holdings??{};}
   }catch{}
   try{
-   const oldCodes=JSON.parse(localStorage.getItem("weis-finance-portfolio-v2")||"null");
-   const oldHoldings=JSON.parse(localStorage.getItem("weis-finance-holdings")||"{}");
+   const backup=JSON.parse(localStorage.getItem("weis-finance-portfolio-backup-v1")||"null");
+   const oldCodes=JSON.parse(localStorage.getItem("weis-finance-portfolio-v2")||"null")||backup;
+   const oldHoldings=JSON.parse(localStorage.getItem("weis-finance-holdings")||"null")||backup?.holdings||{};
    if(Array.isArray(oldCodes?.codes))codes=[...new Set([...codes,...oldCodes.codes])];
    names={...names,...(oldCodes?.names??{})};holdings={...holdings,...oldHoldings};
   }catch{}
