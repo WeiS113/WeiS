@@ -498,7 +498,7 @@ export default function WealthManager() {
             </div>
           </section>
           <section className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Metric label="净资产" value={money(netWorth)} detail={"总资产 " + money(totalAssets) + " · 负债 " + money(data.profile.liabilities)} />
+            <Metric label="现金及货币类资产" value={money(cashValue)} detail="含货币基金；交易结算仅使用现金账户" />
             <Metric label="投资资产" value={money(invested)} detail="不含现金及货币类资产" />
             <Metric label="成本口径累计盈亏" value={money(totalGain)} detail={"浮动 " + money(unrealized) + " · 已实现 " + money(realized)} tone={totalGain >= 0 ? "text-rose-600" : "text-emerald-600"} />
             <Metric label="资金加权年化收益" value={pct(annualized)} detail={annualized == null ? "录入资金转入/转出流水后计算" : "根据外部现金流及当前总资产估算"} />
@@ -511,7 +511,7 @@ export default function WealthManager() {
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
               <p className="text-[11px] text-slate-400">目标配置状态</p>
-              <p className="mt-2 text-sm font-semibold text-slate-800">{targetComplete ? "目标权重已完成" : "还差 " + Math.max(0, 100 - targetTotal).toFixed(1) + "%"} </p>
+              <p className="mt-2 text-sm font-semibold text-slate-800">{targetComplete ? "目标权重已完成" : targetTotal < 100 ? "还差 " + (100 - targetTotal).toFixed(1) + "%" : "超出 " + (targetTotal - 100).toFixed(1) + "%"} </p>
               <p className="mt-1 text-[10px] text-slate-400">目标比例合计 {targetTotal.toFixed(1)}%</p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
