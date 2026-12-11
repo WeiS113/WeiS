@@ -160,6 +160,7 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
     const holdings = parseHoldings(last.holdings);
     const attributionMap = new Map<string, { value: number; cost: number; count: number }>();
     for (const h of holdings) {
+      if (h.type === "liability") continue;
       const key = TYPE_LABELS[h.type ?? ""] ?? "其他资产";
       const current = attributionMap.get(key) ?? { value: 0, cost: 0, count: 0 };
       current.value += num(h.market_value); current.cost += num(h.cost); current.count += 1;
