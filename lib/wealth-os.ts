@@ -12,8 +12,8 @@ export const ALLOCATION_CLASSES: { key: AllocationClass; label: string }[] = [
 export const ALLOCATION_PRESETS: Record<string, Record<AllocationClass, number>> = {
   cautious: { cash: 15, fixed_income: 50, domestic_equity: 20, overseas_equity: 5, gold: 10, alternative: 0 },
   balanced: { cash: 10, fixed_income: 30, domestic_equity: 35, overseas_equity: 15, gold: 10, alternative: 0 },
-  growth: { cash: 8, fixed_income: 18, domestic_equity: 42, overseas_equity: 22, gold: 8, alternative: 0 },
-  aggressive: { cash: 5, fixed_income: 10, domestic_equity: 50, overseas_equity: 25, gold: 8, alternative: 0 }
+  growth: { cash: 8, fixed_income: 18, domestic_equity: 42, overseas_equity: 22, gold: 10, alternative: 0 },
+  aggressive: { cash: 5, fixed_income: 10, domestic_equity: 50, overseas_equity: 25, gold: 10, alternative: 0 }
 };
 export function inferAllocationClass(assetType: string): AllocationClass {
   if (assetType === "cash") return "cash";
