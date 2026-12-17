@@ -13,12 +13,15 @@ on:
       - "app/page.tsx"
       - "app/layout.tsx"
       - "components/WealthCenter.tsx"
+      - "components/WealthOS.tsx"
       - "components/WealthAnalytics.tsx"
       - "components/WealthDataQuality.tsx"
       - "components/MyHoldings.tsx"
       - "lib/supabase.ts"
       - "lib/wealth-calculations.ts"
       - "lib/wealth-calculations.test.mjs"
+      - "lib/wealth-os.ts"
+      - "lib/wealth-os.test.mjs"
       - "supabase/migrations/**"
       - "package.json"
       - "package-lock.json"
@@ -35,10 +38,13 @@ on:
       - "app/page.tsx"
       - "app/layout.tsx"
       - "components/WealthCenter.tsx"
+      - "components/WealthOS.tsx"
       - "components/WealthAnalytics.tsx"
       - "components/WealthDataQuality.tsx"
       - "components/MyHoldings.tsx"
       - "lib/supabase.ts"
+      - "lib/wealth-os.ts"
+      - "lib/wealth-os.test.mjs"
       - "supabase/migrations/**"
       - "package.json"
       - "package-lock.json"
@@ -58,7 +64,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test wealth calculations
-        run: npm run test:wealth
+        run: npm run test:wealth && npm run test:wealth-os
       - name: Build Next.js
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co

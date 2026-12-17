@@ -8,8 +8,8 @@ const modules = [
   {
     title: "Wealth",
     subtitle: "Manage wealth with clarity.",
-    description: "个人资产 · 交易账本 · 风险分析",
-    href: "/fundpulse",
+    description: "资产配置 · 复利规划 · 投资决策",
+    href: "/finance",
     symbol: "◉",
     colors: "from-rose-200/80 via-red-100/70 to-orange-200/60",
     symbolColor: "text-red-600",
