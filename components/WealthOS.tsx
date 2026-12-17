@@ -715,8 +715,8 @@ export default function WealthOS() {
           <Metric label="压力后资产估值" value={money(stressResult.stressedAssetValue)} detail="按当前持仓市值与冲击假设计算"/>
           <Metric label="压力情景损益" value={money(stressResult.impactAmount)} detail={"资产组合变化 "+percent(stressResult.impactPct)} accent={stressResult.impactAmount>=0?"text-rose-600":"text-emerald-600"}/>
           <Metric label="压力后净资产" value={money(stressResult.stressedNetWorth)} detail={"当前净资产 "+money(stressResult.currentNetWorth)+"；负债按不变处理"}/>
-          <Metric label="最大单项持仓" value={percent(concentration.topHoldingWeight)} detail={concentration.topHoldings[0]?.name||"暂无持仓"}/>
-          <Metric label="前五项持仓占比" value={percent(concentration.topFiveWeight)} detail="按当前资产市值排序"/>
+          <Metric label="最大单项持仓" value={concentration.topHoldingWeight===null?"—":concentration.topHoldingWeight.toFixed(1)+"%"} detail={concentration.topHoldings[0]?.name||"暂无持仓"}/>
+          <Metric label="前五项持仓占比" value={concentration.topFiveWeight.toFixed(1)+"%"} detail="按当前资产市值排序"/>
          </div>
         </div>
        </section>
@@ -726,7 +726,7 @@ export default function WealthOS() {
        </section>
        <section className={card}>
         <SectionTitle eyebrow="CONCENTRATION CHECK" title="持仓集中度与分散程度" description="集中度按各项资产市值占比计算；有效持仓数为 1 / HHI，越高通常代表权重分布越均匀，但不代表资产之间真正独立。"/>
-        <div className="grid gap-3 sm:grid-cols-3"><Metric label="有效持仓数" value={concentration.effectiveHoldings.toFixed(2)} detail={"实际持仓 "+concentration.holdingCount+" 项"}/><Metric label="HHI 集中度" value={concentration.hhi.toFixed(3)} detail="权重平方和；越高越集中"/><Metric label="前三项持仓占比" value={percent(concentration.topThreeWeight)} detail="按市值从高到低"/></div>
+        <div className="grid gap-3 sm:grid-cols-3"><Metric label="有效持仓数" value={concentration.effectiveHoldings.toFixed(2)} detail={"实际持仓 "+concentration.holdingCount+" 项"}/><Metric label="HHI 集中度" value={concentration.hhi.toFixed(3)} detail="权重平方和；越高越集中"/><Metric label="前三项持仓占比" value={concentration.topThreeWeight.toFixed(1)+"%"} detail="按市值从高到低"/></div>
         {concentration.topHoldings.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-xs"><thead className="border-b border-slate-200 text-[10px] text-slate-400"><tr><th className="py-3">持仓</th><th className="py-3">资产类型</th><th className="py-3">市值</th><th className="py-3">组合权重</th><th className="py-3">权重分布</th></tr></thead><tbody>{concentration.topHoldings.slice(0,10).map((holding)=><tr key={holding.id} className="border-b border-slate-100"><td className="py-3 font-semibold text-slate-700">{holding.name}</td><td className="py-3 text-slate-500">{assetTypes.find((item)=>item.value===holding.assetType)?.label||holding.assetType}</td><td className="py-3 tabular-nums">{money(holding.marketValue)}</td><td className="py-3 tabular-nums">{holding.weight.toFixed(1)}%</td><td className="py-3"><div className="h-2 w-36 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{width:holding.weight+"%"}}/></div></td></tr>)}</tbody></table></div>:<p className="mt-4 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-400">建立持仓后显示集中度分析。</p>}
        </section>
        <section className={card}>
