@@ -7,10 +7,11 @@ import { supabase } from "../lib/supabase";
 import WealthAnalytics from "./WealthAnalytics";
 import { calculateAssetPosition } from "../lib/wealth-calculations";
 import { calculateConcentration, calculateStressTest, STRESS_SCENARIOS, type StressShockSet } from "../lib/wealth-risk";
+import { buildGoalFundingPlan } from "../lib/wealth-goals";
 import {
   ALLOCATION_CLASSES, ALLOCATION_PRESETS, calculateAllocation, compoundValue,
   emergencyCoverageMonths, inferAllocationClass, normalizeTargets, portfolioHealth,
-  requiredMonthlyContribution, type AllocationClass
+  type AllocationClass
 } from "../lib/wealth-os";
 
 type View = "overview" | "portfolio" | "planning" | "assets" | "ledger" | "research" | "performance" | "risk";
@@ -123,7 +124,7 @@ export default function WealthOS() {
  const [ledgerFilter,setLedgerFilter]=useState("ALL");
  const [assetForm,setAssetForm]=useState({name:"",asset_type:"fund" as AssetType,allocation_class:"domestic_equity" as AllocationClass,ticker:"",currency:"CNY",fx_to_cny:"1",quantity:"",unit_cost:"",current_price:"",institution:"",notes:""});
  const [txForm,setTxForm]=useState({asset_id:"",transaction_type:"BUY" as TxType,trade_date:today(),quantity:"",unit_price:"",amount:"",fee:"0",fx_rate:"1",cash_asset_id:"",cash_fx_rate:"1",note:""});
- const [goalForm,setGoalForm]=useState({name:"",category:"general",target_amount:"",current_amount:"0",monthly_contribution:"0",target_date:""});
+ const [goalForm,setGoalForm]=useState({name:"",category:"general",target_amount:"",current_amount:"0",monthly_contribution:"0",target_date:"",priority:"2"});
  const [searchQuery,setSearchQuery]=useState("");
  const [searchResults,setSearchResults]=useState<SearchResult[]>([]);
  const [searching,setSearching]=useState(false);
@@ -188,6 +189,8 @@ export default function WealthOS() {
  const concentration=useMemo(()=>calculateConcentration(positions),[positions]);
  const stressShocks=useMemo(()=>Object.fromEntries(ALLOCATION_CLASSES.map(({key})=>[key,Number(stressShockInputs[key])])) as StressShockSet,[stressShockInputs]);
  const stressResult=useMemo(()=>calculateStressTest(positions,stressShocks),[positions,stressShocks]);
+ const goalFundingPlan=useMemo(()=>buildGoalFundingPlan(goals,profile.monthly_contribution,today()),[goals,profile.monthly_contribution]);
+ const goalFundingById=useMemo(()=>new Map(goalFundingPlan.lines.map((line)=>[line.id,line])),[goalFundingPlan]);
  const maxDrift=allocationRows.reduce((max,row)=>Math.max(max,Math.abs(row.differenceWeight)),0);
  const largestWeight=totalAssets>0?Math.max(0,...positions.filter((p)=>p.asset.asset_type!=="liability").map((p)=>p.marketValue/totalAssets)):0;
  const health=portfolioHealth({cash:liquidValue,monthlyExpenses:profile.monthly_expenses,liabilities,assets:totalAssets,largestPosition:largestWeight,allocationDrift:maxDrift});
@@ -336,12 +339,42 @@ export default function WealthOS() {
   const target=num(goalForm.target_amount),current=num(goalForm.current_amount),monthly=num(goalForm.monthly_contribution);
   if(!goalForm.name.trim()||target<=0||current<0||monthly<0||!goalForm.target_date||goalForm.target_date<=today()){setMessage("请填写目标名称、有效金额和未来日期。");return;}
   setSaving(true);
-  const {data,error}=await supabase.from("wealth_goals").insert({user_id:userId,name:goalForm.name.trim(),category:goalForm.category,target_amount:target,current_amount:current,monthly_contribution:monthly,target_date:goalForm.target_date,priority:2,status:"active"}).select("*").single();
+  const {data,error}=await supabase.from("wealth_goals").insert({user_id:userId,name:goalForm.name.trim(),category:goalForm.category,target_amount:target,current_amount:current,monthly_contribution:monthly,target_date:goalForm.target_date,priority:Math.max(1,Math.min(3,Math.floor(num(goalForm.priority)||2))),status:"active"}).select("*").single();
   setSaving(false);
   if(error){setMessage("目标创建失败："+error.message);return;}
   setGoals((old)=>[...old,data as Goal].sort((a,b)=>a.target_date.localeCompare(b.target_date)));
-  setGoalForm({name:"",category:"general",target_amount:"",current_amount:"0",monthly_contribution:"0",target_date:""});
+  setGoalForm({name:"",category:"general",target_amount:"",current_amount:"0",monthly_contribution:"0",target_date:"",priority:"2"});
   setShowGoalForm(false);setMessage("财务目标已保存。");
+ }
+ async function saveGoalPlan(goal:Goal,monthlyOverride?:number) {
+  if(!extensionsReady){setMessage("请先执行财富规划数据库升级。");return;}
+  const monthly=Math.max(0,num(monthlyOverride??goal.monthly_contribution));
+  const priority=Math.max(1,Math.min(3,Math.floor(num(goal.priority)||2)));
+  setSaving(true);setMessage("");
+  const {error}=await supabase.from("wealth_goals").update({monthly_contribution:monthly,priority,updated_at:new Date().toISOString()}).eq("id",goal.id).eq("user_id",userId);
+  setSaving(false);
+  if(error){setMessage("目标资金计划保存失败："+error.message);return;}
+  setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,monthly_contribution:monthly,priority}:item));
+  setMessage("“"+goal.name+"”的月度投入与优先级已保存。");
+ }
+ async function applyAllGoalRecommendations() {
+  if(!extensionsReady){setMessage("请先执行财富规划数据库升级。");return;}
+  const rows=goalFundingPlan.lines.filter((line)=>!line.completed&&!line.overdue);
+  if(!rows.length){setMessage("当前没有需要应用的有效目标分配建议。");return;}
+  setSaving(true);setMessage("");
+  const timestamp=new Date().toISOString();
+  const results=await Promise.all(rows.map(async(line)=>{
+   const {error}=await supabase.from("wealth_goals").update({monthly_contribution:line.recommendedMonthly,updated_at:timestamp}).eq("id",line.id).eq("user_id",userId);
+   return {id:line.id,error};
+  }));
+  const succeeded=new Set(results.filter((item)=>!item.error).map((item)=>item.id));
+  setGoals((old)=>old.map((goal)=>{
+   const line=goalFundingPlan.lines.find((item)=>item.id===goal.id);
+   return line&&succeeded.has(goal.id)?{...goal,monthly_contribution:line.recommendedMonthly}:goal;
+  }));
+  setSaving(false);
+  const failed=results.length-succeeded.size;
+  setMessage(failed?("已应用 "+succeeded.size+"/"+results.length+" 项建议；"+failed+" 项保存失败，请检查后单独重试。"):"已将建议月投入保存到所有有效目标。");
  }
  async function deleteGoal(goal:Goal) {
   if(!window.confirm("确定删除目标“"+goal.name+"”？"))return;
@@ -664,12 +697,55 @@ export default function WealthOS() {
        {showGoalForm&&<div className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <label className="text-xs text-slate-500">目标名称<input className={input+" mt-1"} value={goalForm.name} onChange={(e)=>setGoalForm((g)=>({...g,name:e.target.value}))} placeholder="例如：应急储备 / 购房首付"/></label>
         <label className="text-xs text-slate-500">目标类别<select className={input+" mt-1"} value={goalForm.category} onChange={(e)=>setGoalForm((g)=>({...g,category:e.target.value}))}><option value="emergency">应急储备</option><option value="housing">购房</option><option value="education">教育</option><option value="retirement">退休</option><option value="travel">旅行</option><option value="general">其他</option></select></label>
+         <label className="text-xs text-slate-500">目标优先级<select className={input+" mt-1"} value={goalForm.priority} onChange={(e)=>setGoalForm((g)=>({...g,priority:e.target.value}))}><option value="1">高优先级</option><option value="2">中优先级</option><option value="3">低优先级</option></select></label>
         <label className="text-xs text-slate-500">目标金额<input className={input+" mt-1"} type="number" min="1" value={goalForm.target_amount} onChange={(e)=>setGoalForm((g)=>({...g,target_amount:e.target.value}))}/></label>
         <label className="text-xs text-slate-500">目前已积累<input className={input+" mt-1"} type="number" min="0" value={goalForm.current_amount} onChange={(e)=>setGoalForm((g)=>({...g,current_amount:e.target.value}))}/></label>
         <label className="text-xs text-slate-500">计划每月投入<input className={input+" mt-1"} type="number" min="0" value={goalForm.monthly_contribution} onChange={(e)=>setGoalForm((g)=>({...g,monthly_contribution:e.target.value}))}/></label>
         <label className="text-xs text-slate-500">目标日期<input className={input+" mt-1"} type="date" min={today()} value={goalForm.target_date} onChange={(e)=>setGoalForm((g)=>({...g,target_date:e.target.value}))}/></label>
        </div><div className="mt-3 flex justify-end gap-2"><button onClick={()=>setShowGoalForm(false)} className={button+" border border-slate-200 bg-white text-slate-600"}>取消</button><button disabled={saving||!extensionsReady} onClick={()=>void createGoal()} className={button+" bg-indigo-600 text-white"}>{saving?"保存中…":"保存目标"}</button></div></div>}
-       {goals.length?<div className="space-y-3">{goals.map((goal)=>{const progress=Math.min(100,goal.current_amount/goal.target_amount*100);const months=Math.max(0,Math.ceil((new Date(goal.target_date+"T00:00:00").getTime()-new Date(today()+"T00:00:00").getTime())/86400000/30.4375));const required=requiredMonthlyContribution(goal.target_amount,goal.current_amount,profile.expected_annual_return,months);return <div key={goal.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-semibold text-slate-900">{goal.name}</p><p className="mt-1 text-[11px] text-slate-400">{goal.target_date} · 剩余约 {months} 个月 · 优先级 {goal.priority}</p></div><div className="flex gap-2"><button onClick={()=>void updateGoalProgress(goal)} className="text-xs font-semibold text-indigo-600">更新进度</button><button onClick={()=>void deleteGoal(goal)} className="text-xs font-semibold text-rose-600">删除</button></div></div><div className="mt-3 flex justify-between text-xs"><span className="text-slate-500">{money(goal.current_amount)} / {money(goal.target_amount)}</span><b className="tabular-nums text-slate-700">{progress.toFixed(1)}%</b></div><div className="mt-2 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-indigo-500" style={{width:progress+"%"}}/></div><div className="mt-3 grid gap-2 sm:grid-cols-2"><div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-400">按目标日期达成所需月投入</p><p className="mt-1 text-base font-semibold text-slate-900">{money(required)}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-400">当前计划月投入</p><p className="mt-1 text-base font-semibold text-slate-900">{money(goal.monthly_contribution)}</p></div></div></div>;})}</div>:<EmptyState title="还没有财务目标" detail="可以从应急资金、购房首付、教育支出或退休储备开始。系统会计算目标期限内需要的月度投入。"/>}
+        <div className="mb-5 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+         <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><p className="text-[10px] font-bold tracking-[.18em] text-indigo-500">SMART GOAL FUNDING ENGINE</p><h3 className="mt-1 text-sm font-semibold text-slate-900">目标资金分配引擎</h3><p className="mt-1 max-w-3xl text-[11px] leading-5 text-slate-500">按目标优先级分配每月预算：高优先级先满足，同一优先级按所需月投入比例分配。目标月投入按 0% 收益假设计算，避免把不确定投资回报当作必然资金来源。</p></div>
+          <button disabled={saving||!extensionsReady||!goalFundingPlan.lines.some((line)=>!line.completed&&!line.overdue)} onClick={()=>void applyAllGoalRecommendations()} className={button+" bg-indigo-600 text-white"}>{saving?"处理中…":"一键采用建议分配"}</button>
+         </div>
+         <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <Metric label="每月可分配预算" value={money(goalFundingPlan.monthlyBudget)} detail="来自财务画像中的每月可投资金额"/>
+          <Metric label="目标合计所需月投入" value={money(goalFundingPlan.totalRequiredMonthly)} detail="不计投资收益的保守测算"/>
+          <Metric label="当前建议分配" value={money(goalFundingPlan.totalRecommendedMonthly)} detail="按优先级分配后的金额"/>
+          <Metric label="每月资金缺口" value={money(goalFundingPlan.monthlyShortfall)} detail={goalFundingPlan.monthlyShortfall>0?"预算不足以覆盖全部目标":"当前预算可覆盖未来目标需求"}/>
+         </div>
+         <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+          <span className="rounded-lg bg-white px-3 py-2 text-slate-600">已登记计划月投入：{money(goalFundingPlan.totalCurrentPlannedMonthly)}</span>
+          <span className="rounded-lg bg-white px-3 py-2 text-slate-600">尚未分配预算：{money(goalFundingPlan.unallocatedMonthly)}</span>
+          {goalFundingPlan.overdueGap>0&&<span className="rounded-lg bg-amber-100 px-3 py-2 text-amber-800">已到期目标待补足：{money(goalFundingPlan.overdueGap)}</span>}
+         </div>
+         {profile.monthly_income>0&&profile.monthly_contribution>Math.max(0,profile.monthly_income-profile.monthly_expenses)+0.01&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">注意：当前每月可投资金额高于按收入减支出计算的月结余。请核对是否包含奖金、存量现金或其他收入，避免把不可持续的投入写入计划。</p>}
+         {goalFundingPlan.monthlyShortfall>0&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">按当前期限和目标金额，每月仍缺少 {money(goalFundingPlan.monthlyShortfall)}。建议调整目标期限、金额或预算；系统不会通过假设高收益掩盖缺口。</p>}
+         {goalFundingPlan.overdueGap>0&&<p className="mt-2 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">有已到期但尚未完成的目标，缺口合计 {money(goalFundingPlan.overdueGap)}。这属于待补足的一次性金额，不会错误地折算成未来月供。</p>}
+         <p className="mt-3 text-[10px] leading-5 text-slate-400">说明：目标“目前已积累”请填写专门 earmark 给该目标的金额。该金额可能已经包含在资产账户中；本引擎不会重复计入总资产或净资产。</p>
+        </div>
+        {goals.length?<div className="space-y-3">{goals.map((goal)=>{
+         const funding=goalFundingById.get(goal.id);
+         const progress=Math.min(100,goal.target_amount>0?goal.current_amount/goal.target_amount*100:0);
+         const categoryLabels:Record<string,string>={emergency:"应急储备",housing:"购房",education:"教育",retirement:"退休",travel:"旅行",general:"其他目标"};
+         return <div key={goal.id} className="rounded-xl border border-slate-200 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+           <div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold text-slate-900">{goal.name}</p><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">{categoryLabels[goal.category]||goal.category}</span>{funding?.completed&&<span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] text-emerald-700">已达成</span>}{funding?.overdue&&<span className="rounded-md bg-amber-50 px-2 py-1 text-[10px] text-amber-700">已到期</span>}</div><p className="mt-1 text-[11px] text-slate-400">{goal.target_date} · {funding?.overdue?"已超过目标日期":("剩余约 "+(funding?.monthsRemaining??0)+" 个月")}</p></div>
+           <div className="flex flex-wrap items-center gap-2"><label className="text-[10px] text-slate-500">优先级<select className="ml-1 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs" value={goal.priority} onChange={(e)=>setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,priority:Number(e.target.value)}:item))}><option value={1}>1 · 高</option><option value={2}>2 · 中</option><option value={3}>3 · 低</option></select></label><button onClick={()=>void updateGoalProgress(goal)} className="text-xs font-semibold text-indigo-600">更新积累</button><button onClick={()=>void deleteGoal(goal)} className="text-xs font-semibold text-rose-600">删除</button></div>
+          </div>
+          <div className="mt-3 flex justify-between text-xs"><span className="text-slate-500">{money(goal.current_amount)} / {money(goal.target_amount)}</span><b className="tabular-nums text-slate-700">{progress.toFixed(1)}%</b></div>
+          <div className="mt-2 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-indigo-500" style={{width:progress+"%"}}/></div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+           <div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-400">目标所需月投入</p><p className="mt-1 text-base font-semibold text-slate-900">{money(funding?.requiredMonthly??0)}</p></div>
+           <div className="rounded-lg bg-indigo-50 p-3"><p className="text-[10px] text-indigo-500">系统建议分配</p><p className="mt-1 text-base font-semibold text-indigo-900">{money(funding?.recommendedMonthly??0)}</p></div>
+           <label className="rounded-lg bg-slate-50 p-3"><span className="text-[10px] text-slate-400">当前计划月投入</span><input className={input+" mt-1 py-2"} type="number" min="0" step="0.01" value={goal.monthly_contribution} onChange={(e)=>setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,monthly_contribution:Math.max(0,num(e.target.value))}:item))}/></label>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+           <p className="text-[11px] text-slate-500">{funding?.overdue?("待一次性补足 "+money(funding.gap)):(funding?.completed?"该目标已完成。":("按建议分配预计覆盖目标金额的 "+(funding?.projectedCoveragePct??0).toFixed(1)+"%。"))}</p>
+           <div className="flex gap-2"><button disabled={saving} onClick={()=>void saveGoalPlan(goal)} className={button+" border border-slate-200 bg-white text-slate-700"}>保存计划</button><button disabled={saving||!funding||funding.completed||funding.overdue} onClick={()=>void saveGoalPlan(goal,funding?.recommendedMonthly)} className={button+" bg-indigo-600 text-white"}>采用建议</button></div>
+          </div>
+         </div>;
+        })}</div>:<EmptyState title="还没有财务目标" detail="可以从应急资金、购房首付、教育支出或退休储备开始。系统会按目标优先级和每月预算计算资金分配。"/>}
       </section>
      </div>}
 
