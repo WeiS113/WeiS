@@ -24,6 +24,8 @@ on:
       - "lib/wealth-os.test.mjs"
       - "lib/wealth-risk.ts"
       - "lib/wealth-risk.test.mjs"
+       - "lib/wealth-goals.ts"
+       - "lib/wealth-goals.test.mjs"
       - "supabase/migrations/**"
       - "package.json"
       - "package-lock.json"
@@ -49,6 +51,8 @@ on:
       - "lib/wealth-os.test.mjs"
       - "lib/wealth-risk.ts"
       - "lib/wealth-risk.test.mjs"
+       - "lib/wealth-goals.ts"
+       - "lib/wealth-goals.test.mjs"
       - "supabase/migrations/**"
       - "package.json"
       - "package-lock.json"
@@ -68,7 +72,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test wealth calculations
-        run: npm run test:wealth && npm run test:wealth-os && npm run test:wealth-risk
+        run: npm run test:wealth && npm run test:wealth-os && npm run test:wealth-risk && npm run test:wealth-goals
       - name: Build Next.js
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
