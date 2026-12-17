@@ -381,7 +381,17 @@ export default function WealthOS() {
   setMessage("今日净资产快照已保存，可用于后续绩效和回撤分析。");await load();
  }
  async function updateManualValuation(asset:Asset){
-  if(asset.asset_type==="cash"){setMessage("现金账户单价固定为 1，余额请通过交易流水调整。");return;}
+  if(asset.asset_type==="cash"){
+   const fxRaw=window.prompt("输入 "+asset.name+" 的 "+asset.currency+" 兑人民币汇率",String(asset.fx_to_cny||1));
+   if(fxRaw===null)return;
+   const fx=Number(fxRaw);
+   if(!Number.isFinite(fx)||fx<=0||(asset.currency==="CNY"&&Math.abs(fx-1)>0.0001)){setMessage("汇率无效；人民币现金账户汇率必须为 1。");return;}
+   const asOf=new Date().toISOString();
+   const {error}=await supabase.from("wealth_assets").update({current_price:1,fx_to_cny:fx,price_source:"manual-fx",price_as_of:asOf,updated_at:asOf}).eq("id",asset.id).eq("user_id",userId);
+   if(error){setMessage("现金汇率更新失败："+error.message);return;}
+   await supabase.from("wealth_price_history").upsert({user_id:userId,asset_id:asset.id,price_date:today(),price:1,currency:asset.currency,fx_to_cny:fx,source:"manual-fx"},{onConflict:"asset_id,price_date,source"});
+   setMessage(asset.name+" 的汇率已更新，现金单位价格仍固定为 1。");await load();return;
+  }
   const priceRaw=window.prompt("输入 "+asset.name+" 的当前单位估值",String(asset.current_price));
   if(priceRaw===null)return;
   const price=Number(priceRaw);
