@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:wealth": "node --experimental-strip-types --test lib/wealth-calculations.test.mjs",
-    "test:wealth-os": "node --experimental-strip-types --test lib/wealth-os.test.mjs"
+    "test:wealth-os": "node --experimental-strip-types --test lib/wealth-os.test.mjs",
+    "test:wealth-risk": "node --experimental-strip-types --test lib/wealth-risk.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 import WealthAnalytics from "./WealthAnalytics";
 import { calculateAssetPosition } from "../lib/wealth-calculations";
+import { calculateConcentration, calculateStressTest, STRESS_SCENARIOS, type StressShockSet } from "../lib/wealth-risk";
 import {
   ALLOCATION_CLASSES, ALLOCATION_PRESETS, calculateAllocation, compoundValue,
   emergencyCoverageMonths, inferAllocationClass, normalizeTargets, portfolioHealth,
   requiredMonthlyContribution, type AllocationClass
 } from "../lib/wealth-os";
 
-type View = "overview" | "portfolio" | "planning" | "assets" | "ledger" | "research" | "performance";
+type View = "overview" | "portfolio" | "planning" | "assets" | "ledger" | "research" | "performance" | "risk";
 type AssetType = "cash" | "deposit" | "fund" | "stock" | "etf" | "bond" | "gold" | "overseas" | "crypto" | "liability" | "other";
 type Asset = { id:string; name:string; asset_type:AssetType; allocation_class?:AllocationClass; ticker:string|null; currency:string; fx_to_cny:number; current_price:number; price_source:string; price_as_of:string|null; institution:string|null; notes:string|null; archived:boolean };
 type TxType = "BUY" | "SELL" | "INCOME" | "FEE" | "ADJUSTMENT" | "CASH_IN" | "CASH_OUT";
@@ -131,6 +132,8 @@ export default function WealthOS() {
  const [instrumentHistory,setInstrumentHistory]=useState<HistoryPoint[]>([]);
  const [researchError,setResearchError]=useState("");
  const [historyLoading,setHistoryLoading]=useState(false);
+ const [stressScenarioId,setStressScenarioId]=useState(STRESS_SCENARIOS[0].id);
+ const [stressShocks,setStressShocks]=useState<StressShockSet>({...STRESS_SCENARIOS[0].shocks});
 
  const load=useCallback(async()=>{
   setLoading(true);
@@ -182,6 +185,8 @@ export default function WealthOS() {
  const depositValue=positions.filter((p)=>p.asset.asset_type==="deposit").reduce((sum,p)=>sum+p.marketValue,0);
  const liquidValue=cashValue+depositValue;
  const allocationRows=useMemo(()=>calculateAllocation(positions,profile.target_allocation),[positions,profile.target_allocation]);
+ const concentration=useMemo(()=>calculateConcentration(positions),[positions]);
+ const stressResult=useMemo(()=>calculateStressTest(positions,stressShocks),[positions,stressShocks]);
  const maxDrift=allocationRows.reduce((max,row)=>Math.max(max,Math.abs(row.differenceWeight)),0);
  const largestWeight=totalAssets>0?Math.max(0,...positions.filter((p)=>p.asset.asset_type!=="liability").map((p)=>p.marketValue/totalAssets)):0;
  const health=portfolioHealth({cash:liquidValue,monthlyExpenses:profile.monthly_expenses,liabilities,assets:totalAssets,largestPosition:largestWeight,allocationDrift:maxDrift});
@@ -208,6 +213,11 @@ export default function WealthOS() {
   ...(liabilities>0&&totalAssets>0&&liabilities/totalAssets>0.4?["负债比例偏高，建议复核偿债计划"]:[])
  ];
 
+ function applyStressScenario(id:string) {
+  const scenario=STRESS_SCENARIOS.find((item)=>item.id===id);
+  if(!scenario)return;
+  setStressScenarioId(id);setStressShocks({...scenario.shocks});
+ }
  function updateAssetType(type:AssetType) {
   setAssetForm((old)=>({...old,asset_type:type,allocation_class:inferAllocationClass(type),current_price:type==="cash"?"1":old.current_price,unit_cost:type==="cash"?"1":old.unit_cost}));
  }
@@ -556,6 +566,7 @@ export default function WealthOS() {
   {id:"assets",label:"资产账户",desc:"持仓与估值管理",icon:"▤"},
   {id:"ledger",label:"交易账本",desc:"资金流与交易记录",icon:"⇄"},
   {id:"research",label:"市场研究",desc:"搜索与标的分析",icon:"⌕"},
+  {id:"risk",label:"风险压力测试",desc:"集中度与情景冲击",icon:"⌁"},
   {id:"performance",label:"收益分析",desc:"XIRR / TWR / 回撤",icon:"∿"}
  ];
  const viewTitle=navItems.find((item)=>item.id===view)?.label||"财富驾驶舱";
@@ -689,7 +700,50 @@ export default function WealthOS() {
       </section>
      </div>}
 
-     {view==="performance"&&<div className="space-y-5"><section className={card}><SectionTitle eyebrow="PORTFOLIO PERFORMANCE" title="组合收益与风险分析" description="基于每日净资产快照和外部资金流水计算；数据不足时明确显示，不用估算值填充。"/><WealthAnalytics userId={userId}/></section></div>}
+           {view==="risk"&&<div className="space-y-5">
+       <section className={card}>
+        <SectionTitle eyebrow="PORTFOLIO STRESS LAB" title="组合压力测试" description="用可编辑的假设冲击当前资产类别，观察组合可能承受的损失；这是情景分析，不是行情预测或收益保证。"/>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{STRESS_SCENARIOS.map((scenario)=><button key={scenario.id} onClick={()=>applyStressScenario(scenario.id)} className={"rounded-xl border p-3 text-left transition "+(stressScenarioId===scenario.id?"border-indigo-500 bg-indigo-50":"border-slate-200 bg-white hover:border-indigo-300")}><span className="block text-xs font-semibold text-slate-800">{scenario.name}</span><span className="mt-1 block text-[10px] leading-5 text-slate-500">{scenario.description}</span></button>)}</div>
+        <div className="mt-4 grid gap-4 xl:grid-cols-[.85fr_1.15fr]">
+         <div className="rounded-xl bg-slate-50 p-4">
+          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-800">资产类别冲击假设</h3><button onClick={()=>applyStressScenario(STRESS_SCENARIOS[0].id)} className="text-[10px] font-semibold text-indigo-600">恢复默认</button></div>
+          <p className="mt-1 text-[10px] leading-5 text-slate-400">输入各类别假设涨跌幅，范围 −100% 至 +100%。修改后立即重算。</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">{ALLOCATION_CLASSES.map(({key,label})=><label key={key} className="rounded-lg border border-slate-200 bg-white p-3"><span className="text-xs font-medium text-slate-600">{label}</span><div className="mt-1 flex items-center gap-2"><input aria-label={label+"压力冲击百分比"} className={input+" py-2"} type="number" min="-100" max="100" step="0.5" value={stressShocks[key]} onChange={(e)=>{setStressScenarioId("custom");setStressShocks((old)=>({...old,[key]:Math.max(-100,Math.min(100,num(e.target.value)))}));}}/><span className="text-xs text-slate-400">%</span></div></label>)}</div>
+         </div>
+         <div className="grid gap-3 sm:grid-cols-2">
+          <Metric label="当前资产组合" value={money(stressResult.currentAssetValue)} detail="不含负债"/>
+          <Metric label="压力后资产估值" value={money(stressResult.stressedAssetValue)} detail="按当前持仓市值与冲击假设计算"/>
+          <Metric label="压力情景损益" value={money(stressResult.impactAmount)} detail={"资产组合变化 "+percent(stressResult.impactPct)} accent={stressResult.impactAmount>=0?"text-rose-600":"text-emerald-600"}/>
+          <Metric label="压力后净资产" value={money(stressResult.stressedNetWorth)} detail={"当前净资产 "+money(stressResult.currentNetWorth)+"；负债按不变处理"}/>
+          <Metric label="最大单项持仓" value={percent(concentration.topHoldingWeight)} detail={concentration.topHoldings[0]?.name||"暂无持仓"}/>
+          <Metric label="前五项持仓占比" value={percent(concentration.topFiveWeight)} detail="按当前资产市值排序"/>
+         </div>
+        </div>
+       </section>
+       <section className={card}>
+        <SectionTitle eyebrow="STRESS CONTRIBUTION" title="各资产类别冲击贡献" description="将当前市值乘以对应冲击幅度，拆解组合损益来源。正值表示情景收益，负值表示情景损失。"/>
+        {stressResult.rows.some((row)=>row.currentValue>0)?<div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead className="border-b border-slate-200 text-[10px] text-slate-400"><tr><th className="py-3">资产类别</th><th className="py-3">当前市值</th><th className="py-3">当前权重</th><th className="py-3">假设冲击</th><th className="py-3">损益贡献</th><th className="py-3">压力后市值</th></tr></thead><tbody>{stressResult.rows.filter((row)=>row.currentValue>0).map((row)=><tr key={row.key} className="border-b border-slate-100"><td className="py-3 font-semibold text-slate-700">{row.label}</td><td className="py-3 tabular-nums">{money(row.currentValue)}</td><td className="py-3 tabular-nums">{row.currentWeight.toFixed(1)}%</td><td className={"py-3 tabular-nums "+(row.shockPct>=0?"text-rose-600":"text-emerald-600")}>{percent(row.shockPct)}</td><td className={"py-3 font-semibold tabular-nums "+(row.impactAmount>=0?"text-rose-600":"text-emerald-600")}>{money(row.impactAmount)}</td><td className="py-3 font-semibold tabular-nums">{money(row.stressedValue)}</td></tr>)}</tbody></table></div>:<EmptyState title="暂无可测试的资产持仓" detail="先在资产账户中录入真实持仓数量和估值，再运行压力测试。"/>}
+       </section>
+       <section className={card}>
+        <SectionTitle eyebrow="CONCENTRATION CHECK" title="持仓集中度与分散程度" description="集中度按各项资产市值占比计算；有效持仓数为 1 / HHI，越高通常代表权重分布越均匀，但不代表资产之间真正独立。"/>
+        <div className="grid gap-3 sm:grid-cols-3"><Metric label="有效持仓数" value={concentration.effectiveHoldings.toFixed(2)} detail={"实际持仓 "+concentration.holdingCount+" 项"}/><Metric label="HHI 集中度" value={concentration.hhi.toFixed(3)} detail="权重平方和；越高越集中"/><Metric label="前三项持仓占比" value={percent(concentration.topThreeWeight)} detail="按市值从高到低"/></div>
+        {concentration.topHoldings.length?<div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-xs"><thead className="border-b border-slate-200 text-[10px] text-slate-400"><tr><th className="py-3">持仓</th><th className="py-3">资产类型</th><th className="py-3">市值</th><th className="py-3">组合权重</th><th className="py-3">权重分布</th></tr></thead><tbody>{concentration.topHoldings.slice(0,10).map((holding)=><tr key={holding.id} className="border-b border-slate-100"><td className="py-3 font-semibold text-slate-700">{holding.name}</td><td className="py-3 text-slate-500">{assetTypes.find((item)=>item.value===holding.assetType)?.label||holding.assetType}</td><td className="py-3 tabular-nums">{money(holding.marketValue)}</td><td className="py-3 tabular-nums">{holding.weight.toFixed(1)}%</td><td className="py-3"><div className="h-2 w-36 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{width:holding.weight+"%"}}/></div></td></tr>)}</tbody></table></div>:<p className="mt-4 rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-400">建立持仓后显示集中度分析。</p>}
+       </section>
+       <section className={card}>
+        <SectionTitle eyebrow="ACTIONABLE FINDINGS" title="风险诊断与后续动作" description="以下为透明的规则提示，不构成自动买卖指令。"/>
+        <div className="space-y-2">
+         {concentration.topHoldingWeight!==null&&concentration.topHoldingWeight>=25&&<div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">单一持仓占组合 {concentration.topHoldingWeight.toFixed(1)}%，组合结果可能对该资产较为敏感。检查是否需要设置单项持仓上限。</div>}
+         {concentration.topFiveWeight>=70&&<div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">前五项持仓占比达到 {concentration.topFiveWeight.toFixed(1)}%，建议检查资产之间是否存在相同市场或行业的重复暴露。</div>}
+         {reserveMonths!==null&&reserveMonths<profile.emergency_months&&<div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">流动性储备约 {reserveMonths.toFixed(1)} 个月，低于你设定的 {profile.emergency_months} 个月目标。优先核对现金及短期可用存款。</div>}
+         {unpricedPositions.length>0&&<div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">有 {unpricedPositions.length} 项持仓缺少估值时间或有效价格，压力测试结果可能低估或高估真实风险。先更新估值再使用结果。</div>}
+         {stressResult.impactAmount<0&&stressResult.rows.length>0&&<div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-700">当前情景下，影响最大的资产类别是“{[...stressResult.rows].sort((a,b)=>a.impactAmount-b.impactAmount)[0].label}”，估算损益贡献 {money([...stressResult.rows].sort((a,b)=>a.impactAmount-b.impactAmount)[0].impactAmount)}。可调整冲击假设，观察不同市场条件下的敏感性。</div>}
+         {concentration.holdingCount===0&&unpricedPositions.length===0&&<div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">尚无可分析的持仓。添加资产并录入数量、成本和估值后，系统会生成持仓集中度与压力测试结果。</div>}
+         {concentration.holdingCount>0&&concentration.topHoldingWeight!==null&&concentration.topHoldingWeight<25&&concentration.topFiveWeight<70&&unpricedPositions.length===0&&reserveMonths!==null&&reserveMonths>=profile.emergency_months&&<div className="rounded-xl bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">当前数据未触发本页设置的集中度、估值完整性和流动性提示阈值。仍需结合资产相关性、产品底层持仓和个人风险承受能力判断。</div>}
+        </div>
+       </section>
+      </div>}
+
+{view==="performance"&&<div className="space-y-5"><section className={card}><SectionTitle eyebrow="PORTFOLIO PERFORMANCE" title="组合收益与风险分析" description="基于每日净资产快照和外部资金流水计算；数据不足时明确显示，不用估算值填充。"/><WealthAnalytics userId={userId}/></section></div>}
 
      {view==="research"&&<div className="space-y-5">
       <section className={card}><SectionTitle eyebrow="MARKET RESEARCH" title="投资标的研究" description="通过公开行情接口检索基金和股票，查看最新可用报价及历史净值。第三方数据可能延迟或中断。"/>
