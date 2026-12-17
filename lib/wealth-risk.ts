@@ -1,4 +1,4 @@
-import { inferAllocationClass, ALLOCATION_CLASSES, type AllocationClass, type PositionLike } from "./wealth-os";
+import { inferAllocationClass, ALLOCATION_CLASSES, type AllocationClass, type PositionLike } from "./wealth-os.ts";
 export type StressShockSet = Record<AllocationClass, number>;
 export type StressScenario = { id: string; name: string; description: string; shocks: StressShockSet };
 export type ConcentrationHolding = { id: string; name: string; assetType: string; marketValue: number; weight: number };
