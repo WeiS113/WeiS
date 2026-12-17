@@ -133,7 +133,7 @@ export default function WealthOS() {
  const [researchError,setResearchError]=useState("");
  const [historyLoading,setHistoryLoading]=useState(false);
  const [stressScenarioId,setStressScenarioId]=useState(STRESS_SCENARIOS[0].id);
- const [stressShocks,setStressShocks]=useState<StressShockSet>({...STRESS_SCENARIOS[0].shocks});
+ const [stressShockInputs,setStressShockInputs]=useState<Record<AllocationClass,string>>(Object.fromEntries(ALLOCATION_CLASSES.map(({key})=>[key,String(STRESS_SCENARIOS[0].shocks[key])])) as Record<AllocationClass,string>);
 
  const load=useCallback(async()=>{
   setLoading(true);
@@ -186,6 +186,7 @@ export default function WealthOS() {
  const liquidValue=cashValue+depositValue;
  const allocationRows=useMemo(()=>calculateAllocation(positions,profile.target_allocation),[positions,profile.target_allocation]);
  const concentration=useMemo(()=>calculateConcentration(positions),[positions]);
+ const stressShocks=useMemo(()=>Object.fromEntries(ALLOCATION_CLASSES.map(({key})=>[key,Number(stressShockInputs[key])])) as StressShockSet,[stressShockInputs]);
  const stressResult=useMemo(()=>calculateStressTest(positions,stressShocks),[positions,stressShocks]);
  const maxDrift=allocationRows.reduce((max,row)=>Math.max(max,Math.abs(row.differenceWeight)),0);
  const largestWeight=totalAssets>0?Math.max(0,...positions.filter((p)=>p.asset.asset_type!=="liability").map((p)=>p.marketValue/totalAssets)):0;
@@ -216,7 +217,7 @@ export default function WealthOS() {
  function applyStressScenario(id:string) {
   const scenario=STRESS_SCENARIOS.find((item)=>item.id===id);
   if(!scenario)return;
-  setStressScenarioId(id);setStressShocks({...scenario.shocks});
+  setStressScenarioId(id);setStressShockInputs(Object.fromEntries(ALLOCATION_CLASSES.map(({key})=>[key,String(scenario.shocks[key])])) as Record<AllocationClass,string>);
  }
  function updateAssetType(type:AssetType) {
   setAssetForm((old)=>({...old,asset_type:type,allocation_class:inferAllocationClass(type),current_price:type==="cash"?"1":old.current_price,unit_cost:type==="cash"?"1":old.unit_cost}));
@@ -708,7 +709,7 @@ export default function WealthOS() {
          <div className="rounded-xl bg-slate-50 p-4">
           <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-800">资产类别冲击假设</h3><button onClick={()=>applyStressScenario(STRESS_SCENARIOS[0].id)} className="text-[10px] font-semibold text-indigo-600">恢复默认</button></div>
           <p className="mt-1 text-[10px] leading-5 text-slate-400">输入各类别假设涨跌幅，范围 −100% 至 +100%。修改后立即重算。</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">{ALLOCATION_CLASSES.map(({key,label})=><label key={key} className="rounded-lg border border-slate-200 bg-white p-3"><span className="text-xs font-medium text-slate-600">{label}</span><div className="mt-1 flex items-center gap-2"><input aria-label={label+"压力冲击百分比"} className={input+" py-2"} type="number" min="-100" max="100" step="0.5" value={stressShocks[key]} onChange={(e)=>{setStressScenarioId("custom");setStressShocks((old)=>({...old,[key]:Math.max(-100,Math.min(100,num(e.target.value)))}));}}/><span className="text-xs text-slate-400">%</span></div></label>)}</div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">{ALLOCATION_CLASSES.map(({key,label})=><label key={key} className="rounded-lg border border-slate-200 bg-white p-3"><span className="text-xs font-medium text-slate-600">{label}</span><div className="mt-1 flex items-center gap-2"><input aria-label={label+"压力冲击百分比"} className={input+" py-2"} type="number" min="-100" max="100" step="0.5" value={stressShockInputs[key]} onChange={(e)=>{setStressScenarioId("custom");setStressShockInputs((old)=>({...old,[key]:e.target.value}));}} onBlur={(e)=>setStressShockInputs((old)=>({...old,[key]:String(Math.max(-100,Math.min(100,Number(e.target.value)||0)))}))}/><span className="text-xs text-slate-400">%</span></div></label>)}</div>
          </div>
          <div className="grid gap-3 sm:grid-cols-2">
           <Metric label="当前资产组合" value={money(stressResult.currentAssetValue)} detail="不含负债"/>
