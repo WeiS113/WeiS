@@ -189,7 +189,8 @@ export default function WealthOS() {
  useEffect(()=>{void load();},[load]);
 
  const positions=useMemo<Position[]>(()=>assets.filter((asset)=>!asset.archived).map((asset)=>({asset,...calculateAssetPosition(asset,transactions)})),[assets,transactions]);
-  const cashflowSummary=useMemo(()=>buildCashflowSummary(cashflows,cashflowReviews.map((item)=>item.month_start),today(),profile.cashflow_buffer_pct),[cashflows,cashflowReviews,profile.cashflow_buffer_pct,today()]);
+  const asOfDate=today();
+  const cashflowSummary=useMemo(()=>buildCashflowSummary(cashflows,cashflowReviews.map((item)=>item.month_start),asOfDate,profile.cashflow_buffer_pct),[cashflows,cashflowReviews,profile.cashflow_buffer_pct,asOfDate]);
   const cashflowAutoReady=cashflowReady&&cashflowSummary.autoSourceReady;
   const cashflowSourceActive=profile.contribution_source==="cashflow_3m";
   const effectiveMonthlyContribution=cashflowSourceActive?(cashflowAutoReady?cashflowSummary.safeMonthlyContribution:0):profile.monthly_contribution;
