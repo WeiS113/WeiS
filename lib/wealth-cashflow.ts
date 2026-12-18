@@ -2,7 +2,6 @@ export const CASHFLOW_INCOME_CATEGORIES = [
  { value:"salary", label:"工资薪酬" },
  { value:"bonus", label:"奖金 / 补贴" },
  { value:"business", label:"经营收入" },
- { value:"investment", label:"投资分红 / 利息" },
  { value:"rental", label:"租金收入" },
  { value:"other", label:"其他收入" }
 ] as const;

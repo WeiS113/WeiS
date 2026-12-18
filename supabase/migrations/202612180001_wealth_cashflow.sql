@@ -27,7 +27,7 @@ create table if not exists public.wealth_cashflows (
   note text,
   created_at timestamptz not null default now(),
   check (
-    (flow_type='income' and category in ('salary','bonus','business','investment','rental','other'))
+    (flow_type='income' and category in ('salary','bonus','business','rental','other'))
     or
     (flow_type='expense' and category in ('housing','food','transport','health','education','insurance','entertainment','shopping','other'))
   ),
