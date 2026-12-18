@@ -8,20 +8,24 @@ import WealthAnalytics from "./WealthAnalytics";
 import { calculateAssetPosition } from "../lib/wealth-calculations";
 import { calculateConcentration, calculateStressTest, STRESS_SCENARIOS, type StressShockSet } from "../lib/wealth-risk";
 import { buildGoalFundingPlan } from "../lib/wealth-goals";
+import { buildCashflowSummary, CASHFLOW_EXPENSE_CATEGORIES, CASHFLOW_INCOME_CATEGORIES } from "../lib/wealth-cashflow";
 import {
   ALLOCATION_CLASSES, ALLOCATION_PRESETS, calculateAllocation, compoundValue,
   emergencyCoverageMonths, inferAllocationClass, normalizeTargets, portfolioHealth,
   type AllocationClass
 } from "../lib/wealth-os";
 
-type View = "overview" | "portfolio" | "planning" | "assets" | "ledger" | "research" | "performance" | "risk";
+type View = "overview" | "portfolio" | "planning" | "assets" | "ledger" | "cashflow" | "research" | "performance" | "risk";
 type AssetType = "cash" | "deposit" | "fund" | "stock" | "etf" | "bond" | "gold" | "overseas" | "crypto" | "liability" | "other";
 type Asset = { id:string; name:string; asset_type:AssetType; allocation_class?:AllocationClass; ticker:string|null; currency:string; fx_to_cny:number; current_price:number; price_source:string; price_as_of:string|null; institution:string|null; notes:string|null; archived:boolean };
 type TxType = "BUY" | "SELL" | "INCOME" | "FEE" | "ADJUSTMENT" | "CASH_IN" | "CASH_OUT";
 type Tx = { id:string; asset_id:string; transaction_type:TxType; trade_date:string; created_at?:string|null; quantity:number; unit_price:number; amount:number; fee:number; fx_rate:number; note:string|null };
+type CashflowType = "income" | "expense";
+type Cashflow = { id:string; flow_type:CashflowType; category:string; amount:number; currency:string; fx_to_cny:number; flow_date:string; note:string|null; created_at?:string|null };
+type CashflowReview = { month_start:string; reviewed_at:string };
 type Position = { asset:Asset; quantity:number; cost:number; marketValue:number; unrealized:number; realized:number; returnPct:number|null; lastTrade:string|null };
 type RiskLevel = "cautious" | "balanced" | "growth" | "aggressive";
-type Profile = { risk_level:RiskLevel; investment_horizon_years:number; monthly_income:number; monthly_expenses:number; monthly_contribution:number; emergency_months:number; expected_annual_return:number; inflation_rate:number; target_allocation:Record<AllocationClass,number> };
+type Profile = { risk_level:RiskLevel; investment_horizon_years:number; monthly_income:number; monthly_expenses:number; monthly_contribution:number; contribution_source:"manual"|"cashflow_3m"; cashflow_buffer_pct:number; emergency_months:number; expected_annual_return:number; inflation_rate:number; target_allocation:Record<AllocationClass,number> };
 type Goal = { id:string; name:string; category:string; target_amount:number; current_amount:number; monthly_contribution:number; target_date:string; priority:number; status:string };
 type SavedPlan = { id:string; title:string; status:string; portfolio_value:number; recommendations:any[]; created_at:string };
 type SearchResult = { code:string; name:string; kind:"stock"|"fund" };
@@ -48,7 +52,7 @@ const transactionTypes:{value:TxType;label:string}[] = [
 ];
 const defaultProfile = ():Profile => ({
  risk_level:"balanced", investment_horizon_years:10, monthly_income:0, monthly_expenses:0,
- monthly_contribution:0, emergency_months:6, expected_annual_return:0.06, inflation_rate:0.02,
+ monthly_contribution:0, contribution_source:"manual", cashflow_buffer_pct:20, emergency_months:6, expected_annual_return:0.06, inflation_rate:0.02,
  target_allocation:{...ALLOCATION_PRESETS.balanced}
 });
 const SETTLEMENT_MARKER = "[[WEIS_SETTLEMENT:";
@@ -113,6 +117,9 @@ export default function WealthOS() {
  const [message,setMessage]=useState("");
  const [assets,setAssets]=useState<Asset[]>([]);
  const [transactions,setTransactions]=useState<Tx[]>([]);
+ const [cashflows,setCashflows]=useState<Cashflow[]>([]);
+ const [cashflowReviews,setCashflowReviews]=useState<CashflowReview[]>([]);
+ const [cashflowReady,setCashflowReady]=useState(false);
  const [snapshots,setSnapshots]=useState<{snapshot_date:string;net_worth:number;data_status:string}[]>([]);
  const [profile,setProfile]=useState<Profile>(defaultProfile());
  const [goals,setGoals]=useState<Goal[]>([]);
@@ -120,11 +127,14 @@ export default function WealthOS() {
  const [showAssetForm,setShowAssetForm]=useState(false);
  const [showTransactionForm,setShowTransactionForm]=useState(false);
  const [showGoalForm,setShowGoalForm]=useState(false);
+ const [showCashflowForm,setShowCashflowForm]=useState(false);
  const [assetFilter,setAssetFilter]=useState("");
  const [ledgerFilter,setLedgerFilter]=useState("ALL");
+ const [cashflowFilter,setCashflowFilter]=useState("ALL");
  const [assetForm,setAssetForm]=useState({name:"",asset_type:"fund" as AssetType,allocation_class:"domestic_equity" as AllocationClass,ticker:"",currency:"CNY",fx_to_cny:"1",quantity:"",unit_cost:"",current_price:"",institution:"",notes:""});
  const [txForm,setTxForm]=useState({asset_id:"",transaction_type:"BUY" as TxType,trade_date:today(),quantity:"",unit_price:"",amount:"",fee:"0",fx_rate:"1",cash_asset_id:"",cash_fx_rate:"1",note:""});
  const [goalForm,setGoalForm]=useState({name:"",category:"general",target_amount:"",current_amount:"0",monthly_contribution:"0",target_date:"",priority:"2"});
+ const [cashflowForm,setCashflowForm]=useState({flow_type:"expense" as CashflowType,category:"housing",flow_date:today(),amount:"",currency:"CNY",fx_to_cny:"1",note:""});
  const [searchQuery,setSearchQuery]=useState("");
  const [searchResults,setSearchResults]=useState<SearchResult[]>([]);
  const [searching,setSearching]=useState(false);
@@ -141,13 +151,15 @@ export default function WealthOS() {
   const {data:{user},error:authError}=await supabase.auth.getUser();
   if(authError||!user){router.replace("/login");return;}
   setUserId(user.id);
-  const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult]=await Promise.all([
+  const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,cashflowResult,cashflowReviewResult]=await Promise.all([
    supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
    supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true}).order("created_at",{ascending:true}),
    supabase.from("wealth_daily_snapshots").select("snapshot_date,net_worth,data_status").eq("user_id",user.id).order("snapshot_date",{ascending:true}).limit(180),
    supabase.from("wealth_strategy_profiles").select("*").eq("user_id",user.id).maybeSingle(),
    supabase.from("wealth_goals").select("*").eq("user_id",user.id).order("target_date",{ascending:true}),
-   supabase.from("wealth_rebalance_plans").select("id,title,status,portfolio_value,recommendations,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(5)
+   supabase.from("wealth_rebalance_plans").select("id,title,status,portfolio_value,recommendations,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(5),
+   supabase.from("wealth_cashflows").select("*").eq("user_id",user.id).order("flow_date",{ascending:false}).order("created_at",{ascending:false}).limit(1000),
+   supabase.from("wealth_cashflow_monthly_reviews").select("month_start,reviewed_at").eq("user_id",user.id).order("month_start",{ascending:false})
   ]);
   if(assetResult.error||txResult.error){
    setCoreReady(false);
@@ -159,12 +171,16 @@ export default function WealthOS() {
    setTransactions((txResult.data??[]) as Tx[]);
   }
   setSnapshots(snapshotResult.error?[]:(snapshotResult.data??[]) as {snapshot_date:string;net_worth:number;data_status:string}[]);
+  const cashflowTablesReady=!cashflowResult.error&&!cashflowReviewResult.error;
+  setCashflowReady(cashflowTablesReady);
+  setCashflows(cashflowResult.error?[]:(cashflowResult.data??[]) as Cashflow[]);
+  setCashflowReviews(cashflowReviewResult.error?[]:(cashflowReviewResult.data??[]) as CashflowReview[]);
   const extrasOk=!profileResult.error&&!goalResult.error&&!planResult.error;
   setExtensionsReady(extrasOk);
   if(!extrasOk)setMessage("财富规划数据库尚未升级。资产账本可查看，但规划、目标和再平衡方案需要执行 202612170001_wealth_os.sql。");
   if(profileResult.data){
    const row=profileResult.data as any;
-   setProfile({...defaultProfile(),...row,investment_horizon_years:num(row.investment_horizon_years),monthly_income:num(row.monthly_income),monthly_expenses:num(row.monthly_expenses),monthly_contribution:num(row.monthly_contribution),emergency_months:num(row.emergency_months),expected_annual_return:num(row.expected_annual_return),inflation_rate:num(row.inflation_rate),target_allocation:normalizeTargets(row.target_allocation||ALLOCATION_PRESETS.balanced)});
+   setProfile({...defaultProfile(),...row,investment_horizon_years:num(row.investment_horizon_years),monthly_income:num(row.monthly_income),monthly_expenses:num(row.monthly_expenses),monthly_contribution:num(row.monthly_contribution),contribution_source:row.contribution_source==="cashflow_3m"?"cashflow_3m":"manual",cashflow_buffer_pct:Math.max(0,Math.min(50,num(row.cashflow_buffer_pct??20))),emergency_months:num(row.emergency_months),expected_annual_return:num(row.expected_annual_return),inflation_rate:num(row.inflation_rate),target_allocation:normalizeTargets(row.target_allocation||ALLOCATION_PRESETS.balanced)});
   }else setProfile(defaultProfile());
   setGoals(((goalResult.data??[]) as any[]).map((row)=>({...row,target_amount:num(row.target_amount),current_amount:num(row.current_amount),monthly_contribution:num(row.monthly_contribution),priority:num(row.priority)})) as Goal[]);
   setSavedPlans(((planResult.data??[]) as any[]).map((row)=>({...row,portfolio_value:num(row.portfolio_value),recommendations:Array.isArray(row.recommendations)?row.recommendations:[]})) as SavedPlan[]);
@@ -173,6 +189,12 @@ export default function WealthOS() {
  useEffect(()=>{void load();},[load]);
 
  const positions=useMemo<Position[]>(()=>assets.filter((asset)=>!asset.archived).map((asset)=>({asset,...calculateAssetPosition(asset,transactions)})),[assets,transactions]);
+  const cashflowSummary=useMemo(()=>buildCashflowSummary(cashflows,cashflowReviews.map((item)=>item.month_start),today(),profile.cashflow_buffer_pct),[cashflows,cashflowReviews,profile.cashflow_buffer_pct]);
+  const cashflowAutoReady=cashflowReady&&cashflowSummary.autoSourceReady;
+  const cashflowSourceActive=profile.contribution_source==="cashflow_3m";
+  const effectiveMonthlyContribution=cashflowSourceActive?(cashflowAutoReady?cashflowSummary.safeMonthlyContribution:0):profile.monthly_contribution;
+  const effectiveMonthlyIncome=cashflowSourceActive&&cashflowAutoReady?(cashflowSummary.averageMonthlyIncome??0):profile.monthly_income;
+  const effectiveMonthlyExpenses=cashflowSourceActive&&cashflowAutoReady?(cashflowSummary.averageMonthlyExpense??0):profile.monthly_expenses;
  const totalAssets=positions.filter((p)=>p.asset.asset_type!=="liability").reduce((sum,p)=>sum+p.marketValue,0);
  const liabilities=positions.filter((p)=>p.asset.asset_type==="liability").reduce((sum,p)=>sum+p.marketValue,0);
  const netWorth=totalAssets-liabilities;
@@ -189,13 +211,13 @@ export default function WealthOS() {
  const concentration=useMemo(()=>calculateConcentration(positions),[positions]);
  const stressShocks=useMemo(()=>Object.fromEntries(ALLOCATION_CLASSES.map(({key})=>[key,Number(stressShockInputs[key])])) as StressShockSet,[stressShockInputs]);
  const stressResult=useMemo(()=>calculateStressTest(positions,stressShocks),[positions,stressShocks]);
- const goalFundingPlan=useMemo(()=>buildGoalFundingPlan(goals,profile.monthly_contribution,today()),[goals,profile.monthly_contribution]);
+ const goalFundingPlan=useMemo(()=>buildGoalFundingPlan(goals,effectiveMonthlyContribution,today()),[goals,effectiveMonthlyContribution]);
  const goalFundingById=useMemo(()=>new Map(goalFundingPlan.lines.map((line)=>[line.id,line])),[goalFundingPlan]);
  const maxDrift=allocationRows.reduce((max,row)=>Math.max(max,Math.abs(row.differenceWeight)),0);
  const largestWeight=totalAssets>0?Math.max(0,...positions.filter((p)=>p.asset.asset_type!=="liability").map((p)=>p.marketValue/totalAssets)):0;
- const health=portfolioHealth({cash:liquidValue,monthlyExpenses:profile.monthly_expenses,liabilities,assets:totalAssets,largestPosition:largestWeight,allocationDrift:maxDrift});
- const reserveMonths=emergencyCoverageMonths(liquidValue,profile.monthly_expenses);
- const monthlySavingRate=profile.monthly_income>0?profile.monthly_contribution/profile.monthly_income*100:null;
+ const health=portfolioHealth({cash:liquidValue,monthlyExpenses:effectiveMonthlyExpenses,liabilities,assets:totalAssets,largestPosition:largestWeight,allocationDrift:maxDrift});
+ const reserveMonths=emergencyCoverageMonths(liquidValue,effectiveMonthlyExpenses);
+ const monthlySavingRate=effectiveMonthlyIncome>0?effectiveMonthlyContribution/effectiveMonthlyIncome*100:null;
  const currentMonth=today().slice(0,7);
  const monthIn=transactions.filter((t)=>t.transaction_type==="CASH_IN"&&t.trade_date.startsWith(currentMonth)).reduce((sum,t)=>sum+num(t.amount)*num(t.fx_rate||1),0);
  const monthOut=transactions.filter((t)=>t.transaction_type==="CASH_OUT"&&t.trade_date.startsWith(currentMonth)).reduce((sum,t)=>sum+num(t.amount)*num(t.fx_rate||1),0);
@@ -203,18 +225,20 @@ export default function WealthOS() {
  const cashAccounts=activeAssets.filter((asset)=>asset.asset_type==="cash");
  const visibleTransactions=transactions.filter((tx)=>!settlementMeta(tx.note)||settlementMeta(tx.note)?.leg==="PRIMARY");
  const filteredTransactions=[...visibleTransactions].filter((tx)=>ledgerFilter==="ALL"||tx.transaction_type===ledgerFilter).sort((a,b)=>b.trade_date.localeCompare(a.trade_date)||String(b.created_at??"").localeCompare(String(a.created_at??"")));
+  const filteredCashflows=[...cashflows].filter((flow)=>cashflowFilter==="ALL"||flow.flow_type===cashflowFilter).sort((a,b)=>b.flow_date.localeCompare(a.flow_date)||String(b.created_at??"").localeCompare(String(a.created_at??"")));
  const filteredAssets=positions.filter((p)=>(p.asset.name+" "+(p.asset.ticker||"")).toLowerCase().includes(assetFilter.toLowerCase()));
  const recommendations=allocationRows.filter((row)=>Math.abs(row.differenceWeight)>=3&&Math.abs(row.difference)>=500).map((row)=>({...row,action:row.difference>0?"增加配置":"降低配置"}));
  const projectionYears=Math.max(1,profile.investment_horizon_years);
- const baseProjection=compoundValue(netWorth,profile.monthly_contribution,profile.expected_annual_return,projectionYears,profile.inflation_rate);
- const conservativeProjection=compoundValue(netWorth,profile.monthly_contribution,Math.max(-0.2,profile.expected_annual_return-0.02),projectionYears,profile.inflation_rate);
- const optimisticProjection=compoundValue(netWorth,profile.monthly_contribution,Math.min(0.3,profile.expected_annual_return+0.02),projectionYears,profile.inflation_rate);
+ const baseProjection=compoundValue(netWorth,effectiveMonthlyContribution,profile.expected_annual_return,projectionYears,profile.inflation_rate);
+ const conservativeProjection=compoundValue(netWorth,effectiveMonthlyContribution,Math.max(-0.2,profile.expected_annual_return-0.02),projectionYears,profile.inflation_rate);
+ const optimisticProjection=compoundValue(netWorth,effectiveMonthlyContribution,Math.min(0.3,profile.expected_annual_return+0.02),projectionYears,profile.inflation_rate);
  const latestSnapshot=snapshots.at(-1);
  const pendingActions=[
   ...(unpricedPositions.length?["有 "+unpricedPositions.length+" 项持仓缺少有效估值或报价时间"]:[]),
   ...(reserveMonths!==null&&reserveMonths<profile.emergency_months?["流动性储备低于个人设定目标"]:[]),
   ...(maxDrift>5?["组合配置偏离目标超过 5 个百分点"]:[]),
-  ...(liabilities>0&&totalAssets>0&&liabilities/totalAssets>0.4?["负债比例偏高，建议复核偿债计划"]:[])
+  ...(liabilities>0&&totalAssets>0&&liabilities/totalAssets>0.4?["负债比例偏高，建议复核偿债计划"]:[]),
+   ...(cashflowSourceActive&&!cashflowAutoReady?["自动预算尚未启用：请补齐并核对最近三个完整月份的收支记录"]:[])
  ];
 
  function applyStressScenario(id:string) {
@@ -322,15 +346,53 @@ export default function WealthOS() {
   if(error){setMessage("删除失败："+error.message);return;}
   setMessage("交易及其关联结算记录已删除。");await load();
  }
- async function saveProfile() {
+ async function createCashflow() {
+   if(!cashflowReady){setMessage("请先执行 202612180001_wealth_cashflow.sql 数据库升级。");return;}
+   const amount=Math.round(num(cashflowForm.amount)*100)/100,fx=num(cashflowForm.fx_to_cny),categories=cashflowForm.flow_type==="income"?CASHFLOW_INCOME_CATEGORIES:CASHFLOW_EXPENSE_CATEGORIES;
+   if(amount<=0||fx<=0||!cashflowForm.flow_date||cashflowForm.flow_date>today()||!categories.some((item)=>item.value===cashflowForm.category)){setMessage("请检查金额、类别、汇率和日期；实际收支日期不能晚于今天。");return;}
+   if(cashflowForm.currency==="CNY"&&Math.abs(fx-1)>0.0001){setMessage("人民币收支汇率必须为 1。");return;}
+   setSaving(true);setMessage("");
+   const {data,error}=await supabase.from("wealth_cashflows").insert({user_id:userId,flow_type:cashflowForm.flow_type,category:cashflowForm.category,amount,currency:cashflowForm.currency,fx_to_cny:fx,flow_date:cashflowForm.flow_date,note:cashflowForm.note.trim()||null}).select("*").single();
+   setSaving(false);
+   if(error||!data){setMessage("收支流水保存失败："+(error?.message||"未知错误"));return;}
+   const monthStart=cashflowForm.flow_date.slice(0,7)+"-01";
+   setCashflows((old)=>[data as Cashflow,...old].sort((a,b)=>b.flow_date.localeCompare(a.flow_date)));
+   setCashflowReviews((old)=>old.filter((item)=>item.month_start!==monthStart));
+   setCashflowForm({flow_type:"expense",category:"housing",flow_date:today(),amount:"",currency:"CNY",fx_to_cny:"1",note:""});
+   setShowCashflowForm(false);setMessage("收支流水已保存；对应月份的核对状态已自动重置，请在月底重新核对。");
+  }
+  async function deleteCashflow(flow:Cashflow) {
+   if(!window.confirm("确定删除这笔"+(flow.flow_type==="income"?"收入":"支出")+"记录？"))return;
+   const {error}=await supabase.from("wealth_cashflows").delete().eq("id",flow.id).eq("user_id",userId);
+   if(error){setMessage("删除收支记录失败："+error.message);return;}
+   const monthStart=flow.flow_date.slice(0,7)+"-01";
+   setCashflows((old)=>old.filter((item)=>item.id!==flow.id));
+   setCashflowReviews((old)=>old.filter((item)=>item.month_start!==monthStart));
+   setMessage("收支记录已删除，对应月份已取消核对。");
+  }
+  async function reviewCashflowMonth(month:string) {
+   if(month>=today().slice(0,7)){setMessage("只能核对已经结束的自然月。");return;}
+   const monthStart=month+"-01",already=cashflowReviews.some((item)=>item.month_start===monthStart);
+   setSaving(true);setMessage("");
+   const result=already
+    ?await supabase.from("wealth_cashflow_monthly_reviews").delete().eq("user_id",userId).eq("month_start",monthStart)
+    :await supabase.from("wealth_cashflow_monthly_reviews").upsert({user_id:userId,month_start:monthStart,reviewed_at:new Date().toISOString()},{onConflict:"user_id,month_start"});
+   setSaving(false);
+   if(result.error){setMessage("月度核对状态保存失败："+result.error.message);return;}
+   setCashflowReviews((old)=>already?old.filter((item)=>item.month_start!==monthStart):[...old.filter((item)=>item.month_start!==monthStart),{month_start:monthStart,reviewed_at:new Date().toISOString()}]);
+   setMessage(month+" 月收支"+(already?"已取消核对。":"已标记为核对完成。"));
+  }
+  async function saveProfile() {
   if(!extensionsReady){setMessage("请先执行 202612170001_wealth_os.sql 数据库升级。");return;}
   const sum=Object.values(profile.target_allocation).reduce((total,value)=>total+num(value),0);
   if(Math.abs(sum-100)>0.05){setMessage("目标配置比例合计必须为 100%，当前为 "+sum.toFixed(1)+"%。");return;}
-  if(profile.monthly_income<0||profile.monthly_expenses<0||profile.monthly_contribution<0||profile.investment_horizon_years<1||profile.investment_horizon_years>60||profile.emergency_months<0||profile.emergency_months>36||profile.expected_annual_return< -0.5||profile.expected_annual_return>1||profile.inflation_rate<0||profile.inflation_rate>0.5){setMessage("财务规划参数无效，请检查输入。");return;}
+  if(profile.monthly_income<0||profile.monthly_expenses<0||profile.monthly_contribution<0||profile.cashflow_buffer_pct<0||profile.cashflow_buffer_pct>50||profile.investment_horizon_years<1||profile.investment_horizon_years>60||profile.emergency_months<0||profile.emergency_months>36||profile.expected_annual_return< -0.5||profile.expected_annual_return>1||profile.inflation_rate<0||profile.inflation_rate>0.5){setMessage("财务规划参数无效，请检查输入。");return;}
   setSaving(true);
-  const {error}=await supabase.from("wealth_strategy_profiles").upsert({...profile,user_id:userId,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+  const payload:any={...profile,user_id:userId,updated_at:new Date().toISOString()};
+   if(!cashflowReady){delete payload.contribution_source;delete payload.cashflow_buffer_pct;}
+   const {error}=await supabase.from("wealth_strategy_profiles").upsert(payload,{onConflict:"user_id"});
   setSaving(false);
-  setMessage(error?"规划参数保存失败："+error.message:"风险画像、储蓄能力和目标配置已保存到账户。");
+  setMessage(error?"规划参数保存失败："+error.message:"风险画像、预算来源和目标配置已保存到账户。"+(cashflowSourceActive&&!cashflowAutoReady?" 最近三个完整月份尚未全部核对，当前自动规划月投入为 ¥0.00。":""));
  }
  function applyPreset(level:RiskLevel) {
   setProfile((old)=>({...old,risk_level:level,target_allocation:{...ALLOCATION_PRESETS[level]}}));
@@ -598,7 +660,8 @@ export default function WealthOS() {
   {id:"portfolio",label:"组合配置",desc:"目标权重与再平衡",icon:"◈"},
   {id:"planning",label:"财务规划",desc:"风险画像与复利目标",icon:"⌁"},
   {id:"assets",label:"资产账户",desc:"持仓与估值管理",icon:"▤"},
-  {id:"ledger",label:"交易账本",desc:"资金流与交易记录",icon:"⇄"},
+  {id:"ledger",label:"交易账本",desc:"投资交易与结算",icon:"⇄"},
+   {id:"cashflow",label:"收支管理",desc:"家庭收入、支出与预算",icon:"¥"},
   {id:"research",label:"市场研究",desc:"搜索与标的分析",icon:"⌕"},
   {id:"risk",label:"风险压力测试",desc:"集中度与情景冲击",icon:"⌁"},
   {id:"performance",label:"收益分析",desc:"XIRR / TWR / 回撤",icon:"∿"}
@@ -615,7 +678,7 @@ export default function WealthOS() {
    <div className="min-w-0 flex-1">
     <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 px-4 py-4 backdrop-blur-xl sm:px-7">
      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold tracking-[.2em] text-indigo-500">WEIS · PERSONAL WEALTH OS</p><h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-950">{viewTitle}</h1><p className="mt-1 text-[11px] text-slate-400">以真实账本为基础的资产配置、财务规划与投资执行辅助</p></div>
-      <div className="flex flex-wrap gap-2"><button className={button+" border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={()=>{setView("assets");setShowAssetForm(true);}}>＋ 添加资产</button><button className={button+" bg-indigo-600 text-white hover:bg-indigo-700"} onClick={()=>{setView("ledger");openTransaction();}}>＋ 记交易</button><button className={button+" border border-slate-200 bg-white text-slate-700"} disabled={refreshing} onClick={()=>void refreshQuotes()}>{refreshing?"更新中…":"刷新行情"}</button></div>
+      <div className="flex flex-wrap gap-2"><button className={button+" border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={()=>{setView("assets");setShowAssetForm(true);}}>＋ 添加资产</button><button className={button+" bg-indigo-600 text-white hover:bg-indigo-700"} onClick={()=>{setView("ledger");openTransaction();}}>＋ 记交易</button><button className={button+" border border-slate-200 bg-white text-slate-700"} disabled={!cashflowReady} onClick={()=>{setView("cashflow");setShowCashflowForm(true);}}>＋ 记收支</button><button className={button+" border border-slate-200 bg-white text-slate-700"} disabled={refreshing} onClick={()=>void refreshQuotes()}>{refreshing?"更新中…":"刷新行情"}</button></div>
      </div>
      <nav className="mt-4 flex gap-1 overflow-x-auto lg:hidden">{navItems.map((item)=><button key={item.id} onClick={()=>setView(item.id)} className={"whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold "+(view===item.id?"bg-indigo-600 text-white":"bg-slate-100 text-slate-600")}>{item.label}</button>)}</nav>
     </header>
@@ -678,18 +741,21 @@ export default function WealthOS() {
      {view==="planning"&&<div className="space-y-5">
       <section className={card}><SectionTitle eyebrow="FINANCIAL PROFILE" title="个人财务画像" description="用真实收入、支出、可投资现金流和投资期限建立规划基线。所有金额均按人民币填写。"/>
        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="text-xs text-slate-500">月收入<input className={input+" mt-1"} type="number" min="0" value={profile.monthly_income} onChange={(e)=>setProfile((p)=>({...p,monthly_income:num(e.target.value)}))}/></label>
-        <label className="text-xs text-slate-500">月支出<input className={input+" mt-1"} type="number" min="0" value={profile.monthly_expenses} onChange={(e)=>setProfile((p)=>({...p,monthly_expenses:num(e.target.value)}))}/></label>
-        <label className="text-xs text-slate-500">每月可投资金额<input className={input+" mt-1"} type="number" min="0" value={profile.monthly_contribution} onChange={(e)=>setProfile((p)=>({...p,monthly_contribution:num(e.target.value)}))}/></label>
+        <label className="text-xs text-slate-500">手动备用月收入<input className={input+" mt-1"} type="number" min="0" value={profile.monthly_income} onChange={(e)=>setProfile((p)=>({...p,monthly_income:num(e.target.value)}))}/></label>
+        <label className="text-xs text-slate-500">手动备用月支出<input className={input+" mt-1"} type="number" min="0" value={profile.monthly_expenses} onChange={(e)=>setProfile((p)=>({...p,monthly_expenses:num(e.target.value)}))}/></label>
+        <label className="text-xs text-slate-500">投资预算来源<select className={input+" mt-1"} value={profile.contribution_source} disabled={!cashflowReady} onChange={(e)=>setProfile((p)=>({...p,contribution_source:e.target.value as Profile["contribution_source"]}))}><option value="manual">手动设定</option><option value="cashflow_3m">最近三个月已核对净结余</option></select></label>
+         <label className="text-xs text-slate-500">每月可投资金额（人民币）<input className={input+" mt-1"} type="number" min="0" disabled={profile.contribution_source==="cashflow_3m"} value={profile.contribution_source==="cashflow_3m"?(cashflowAutoReady?effectiveMonthlyContribution:0):profile.monthly_contribution} onChange={(e)=>setProfile((p)=>({...p,monthly_contribution:num(e.target.value)}))}/><span className="mt-1 block text-[10px] text-slate-400">{profile.contribution_source==="cashflow_3m"?(cashflowAutoReady?"由三个月平均净结余扣除安全留存比例自动计算":"等待最近三个完整月份全部核对"):"手动输入的可投资预算"}</span></label>
+         <label className="text-xs text-slate-500">现金流安全留存比例（%）<input className={input+" mt-1"} type="number" min="0" max="50" step="1" value={profile.cashflow_buffer_pct} disabled={profile.contribution_source!=="cashflow_3m"} onChange={(e)=>setProfile((p)=>({...p,cashflow_buffer_pct:Math.max(0,Math.min(50,num(e.target.value)))}))}/></label>
         <label className="text-xs text-slate-500">投资期限（年）<input className={input+" mt-1"} type="number" min="1" max="60" value={profile.investment_horizon_years} onChange={(e)=>setProfile((p)=>({...p,investment_horizon_years:Math.max(1,num(e.target.value))}))}/></label>
         <label className="text-xs text-slate-500">目标应急储备（月）<input className={input+" mt-1"} type="number" min="0" max="36" value={profile.emergency_months} onChange={(e)=>setProfile((p)=>({...p,emergency_months:Math.max(0,num(e.target.value))}))}/></label>
         <label className="text-xs text-slate-500">预期年化收益假设（%）<input className={input+" mt-1"} type="number" min="-50" max="100" step="0.1" value={(profile.expected_annual_return*100).toFixed(1)} onChange={(e)=>setProfile((p)=>({...p,expected_annual_return:num(e.target.value)/100}))}/></label>
         <label className="text-xs text-slate-500">通胀假设（%）<input className={input+" mt-1"} type="number" min="0" max="50" step="0.1" value={(profile.inflation_rate*100).toFixed(1)} onChange={(e)=>setProfile((p)=>({...p,inflation_rate:num(e.target.value)/100}))}/></label>
         <label className="text-xs text-slate-500">风险承受类型<select className={input+" mt-1"} value={profile.risk_level} onChange={(e)=>applyPreset(e.target.value as RiskLevel)}><option value="cautious">稳健型</option><option value="balanced">平衡型</option><option value="growth">成长型</option><option value="aggressive">进取型</option></select></label>
        </div>
-       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4"><div><p className="text-xs text-slate-500">可投资收入占比</p><p className="mt-1 text-xl font-semibold text-slate-900">{monthlySavingRate===null?"待填写收入":monthlySavingRate.toFixed(1)+"%"}</p><p className="mt-1 text-[10px] text-slate-400">按每月可投资金额 / 月收入计算</p></div><button disabled={!extensionsReady||saving} onClick={()=>void saveProfile()} className={button+" bg-indigo-600 text-white"}>{saving?"保存中…":"保存财务画像"}</button></div>
+       {profile.contribution_source==="cashflow_3m"&&<div className={"mt-3 rounded-xl p-3 text-[11px] leading-5 "+(cashflowAutoReady?"bg-emerald-50 text-emerald-800":"bg-amber-50 text-amber-900")}>{cashflowAutoReady?("自动预算已启用：最近三个月平均月净结余 "+money(cashflowSummary.averageMonthlyNet||0)+"，扣除 "+profile.cashflow_buffer_pct+"% 安全留存后，规划月投入为 "+money(effectiveMonthlyContribution)+"。"):"自动预算尚未启用。请进入「收支管理」录入完整收支，并核对最近三个已结束自然月；在完成前，目标分配与复利模拟按 ¥0 月投入计算。"} <button className="ml-2 font-semibold underline" onClick={()=>setView("cashflow")}>前往收支管理</button></div>}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4"><div><p className="text-xs text-slate-500">可投资收入占比</p><p className="mt-1 text-xl font-semibold text-slate-900">{monthlySavingRate===null?"待填写收入":monthlySavingRate.toFixed(1)+"%"}</p><p className="mt-1 text-[10px] text-slate-400">按每月可投资金额 / 月收入计算</p></div><button disabled={!extensionsReady||saving} onClick={()=>void saveProfile()} className={button+" bg-indigo-600 text-white"}>{saving?"保存中…":"保存财务画像"}</button></div>
       </section>
-      <section className={card}><SectionTitle eyebrow="COMPOUNDING SIMULATOR" title="复利增长情景" description={"以当前净资产 "+money(netWorth)+" 为初始值，按每月投入 "+money(profile.monthly_contribution)+" 模拟。结果为数学情景，不是收益预测。"} />
+      <section className={card}><SectionTitle eyebrow="COMPOUNDING SIMULATOR" title="复利增长情景" description={"以当前净资产 "+money(netWorth)+" 为初始值，按当前预算来源对应的月投入 "+money(effectiveMonthlyContribution)+" 模拟。结果为数学情景，不是收益预测。"} />
        <div className="grid gap-3 md:grid-cols-3">{[{label:"保守情景",value:conservativeProjection,rate:Math.max(-0.2,profile.expected_annual_return-0.02)},{label:"基准情景",value:baseProjection,rate:profile.expected_annual_return},{label:"乐观情景",value:optimisticProjection,rate:Math.min(0.3,profile.expected_annual_return+0.02)}].map((scenario)=><div key={scenario.label} className="rounded-2xl border border-slate-200 p-4"><p className="text-xs font-semibold text-slate-500">{scenario.label} · 年化假设 {(scenario.rate*100).toFixed(1)}%</p><p className="mt-3 text-2xl font-semibold tabular-nums text-slate-950">{money(scenario.value.nominal)}</p><p className="mt-1 text-[11px] text-slate-500">折算今日购买力 {money(scenario.value.real)}</p><div className="mt-4 border-t border-slate-100 pt-3 text-[11px] text-slate-500"><p>累计投入 {money(scenario.value.contributed)}</p><p className="mt-1">模型收益 {money(scenario.value.gain)}</p></div></div>)}</div>
        <p className="mt-4 rounded-xl bg-indigo-50 p-3 text-[11px] leading-5 text-indigo-800">模型假设每月月末投入、按月复利、收益率恒定且不计税费。真实投资存在波动、回撤、流动性和本金损失风险；通胀调整仅用于购买力比较。</p>
       </section>
@@ -709,7 +775,7 @@ export default function WealthOS() {
           <button disabled={saving||!extensionsReady||!goalFundingPlan.lines.some((line)=>!line.completed&&!line.overdue)} onClick={()=>void applyAllGoalRecommendations()} className={button+" bg-indigo-600 text-white"}>{saving?"处理中…":"一键采用建议分配"}</button>
          </div>
          <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric label="每月可分配预算" value={money(goalFundingPlan.monthlyBudget)} detail="来自财务画像中的每月可投资金额"/>
+          <Metric label="每月可分配预算" value={money(goalFundingPlan.monthlyBudget)} detail="来自当前选择的预算来源"/>
           <Metric label="目标合计所需月投入" value={money(goalFundingPlan.totalRequiredMonthly)} detail="不计投资收益的保守测算"/>
           <Metric label="当前建议分配" value={money(goalFundingPlan.totalRecommendedMonthly)} detail="按优先级分配后的金额"/>
           <Metric label="每月资金缺口" value={money(goalFundingPlan.monthlyShortfall)} detail={goalFundingPlan.monthlyShortfall>0?"预算不足以覆盖全部目标":"当前预算可覆盖未来目标需求"}/>
@@ -719,7 +785,7 @@ export default function WealthOS() {
           <span className="rounded-lg bg-white px-3 py-2 text-slate-600">尚未分配预算：{money(goalFundingPlan.unallocatedMonthly)}</span>
           {goalFundingPlan.overdueGap>0&&<span className="rounded-lg bg-amber-100 px-3 py-2 text-amber-800">已到期目标待补足：{money(goalFundingPlan.overdueGap)}</span>}
          </div>
-         {profile.monthly_income>0&&profile.monthly_contribution>Math.max(0,profile.monthly_income-profile.monthly_expenses)+0.01&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">注意：当前每月可投资金额高于按收入减支出计算的月结余。请核对是否包含奖金、存量现金或其他收入，避免把不可持续的投入写入计划。</p>}
+         {effectiveMonthlyIncome>0&&effectiveMonthlyContribution>Math.max(0,effectiveMonthlyIncome-effectiveMonthlyExpenses)+0.01&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">注意：当前每月可投资金额高于按收入减支出计算的月结余。请核对是否包含奖金、存量现金或其他收入，避免把不可持续的投入写入计划。</p>}
          {goalFundingPlan.monthlyShortfall>0&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">按当前期限和目标金额，每月仍缺少 {money(goalFundingPlan.monthlyShortfall)}。建议调整目标期限、金额或预算；系统不会通过假设高收益掩盖缺口。</p>}
          {goalFundingPlan.overdueGap>0&&<p className="mt-2 rounded-lg bg-amber-50 p-3 text-[11px] leading-5 text-amber-800">有已到期但尚未完成的目标，缺口合计 {money(goalFundingPlan.overdueGap)}。这属于待补足的一次性金额，不会错误地折算成未来月供。</p>}
          <p className="mt-3 text-[10px] leading-5 text-slate-400">说明：目标“目前已积累”请填写专门 earmark 给该目标的金额。该金额可能已经包含在资产账户中；本引擎不会重复计入总资产或净资产。</p>
@@ -777,7 +843,26 @@ export default function WealthOS() {
       </section>
      </div>}
 
-           {view==="risk"&&<div className="space-y-5">
+           {view==="cashflow"&&<div className="space-y-5">
+       {!cashflowReady?<section className={card}><SectionTitle eyebrow="HOUSEHOLD CASH FLOW" title="收支账本尚未初始化" description="该模块使用独立的家庭收支账本，不会修改资产交易记录或重复计算资产余额。"/><div className="rounded-xl bg-amber-50 p-4 text-xs leading-6 text-amber-900">请先在 Supabase SQL Editor 执行仓库迁移文件 <code>supabase/migrations/202612180001_wealth_cashflow.sql</code>，然后刷新页面。完成后即可记录收入、支出、月度核对，并启用现金流驱动的投资预算。</div></section>:<>
+        <section className={card}><SectionTitle eyebrow="HOUSEHOLD CASH FLOW" title="家庭收支总览" description="只记录家庭外部收入与日常支出；基金申购、卖出、账户间转账等投资内部资金移动不在这里重复登记。" action={<button onClick={()=>setShowCashflowForm(true)} className={button+" bg-indigo-600 text-white"}>＋ 新增收支</button>}/>
+         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="本月收入" value={money(cashflowSummary.currentMonthIncome)} detail="按实际登记日期汇总"/><Metric label="本月支出" value={money(cashflowSummary.currentMonthExpense)} detail="按实际登记日期汇总"/><Metric label="本月净结余" value={money(cashflowSummary.currentMonthNet)} detail="收入减支出；不含投资浮盈亏"/><Metric label="自动预算月投入" value={cashflowAutoReady?money(cashflowSummary.safeMonthlyContribution):"待核对"} detail={cashflowAutoReady?("近三个月平均结余，留存 "+profile.cashflow_buffer_pct+"%"):"需要连续三个月完成核对"}/></div>
+         <div className="mt-4 rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold text-slate-800">自动预算启用条件</h3><p className="mt-1 text-[10px] text-slate-400">必须核对最近三个完整自然月，当前月份不参与平均值。</p></div><span className={"rounded-lg px-3 py-2 text-[11px] font-semibold "+(cashflowAutoReady?"bg-emerald-50 text-emerald-700":"bg-amber-50 text-amber-800")}>{cashflowAutoReady?"已满足三个月核对":"尚未满足启用条件"}</span></div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">{cashflowSummary.autoSourceMonths.map((month)=><div key={month.month} className="rounded-lg bg-slate-50 p-3"><div className="flex justify-between gap-2"><b className="text-xs text-slate-700">{month.month}</b><span className={"text-[10px] "+(month.reviewed?"text-emerald-600":"text-amber-700")}>{month.reviewed?"已核对":"待核对"}</span></div><p className="mt-2 text-[10px] text-slate-400">收入 {money(month.income)}</p><p className="mt-1 text-[10px] text-slate-400">支出 {money(month.expense)}</p><p className="mt-1 text-xs font-semibold text-slate-700">净结余 {money(month.net)}</p></div>)}</div>
+          {cashflowAutoReady?<p className="mt-3 text-[11px] leading-5 text-slate-600">三个月平均月收入 {money(cashflowSummary.averageMonthlyIncome||0)}，平均月支出 {money(cashflowSummary.averageMonthlyExpense||0)}，平均净结余 {money(cashflowSummary.averageMonthlyNet||0)}。按 {profile.cashflow_buffer_pct}% 安全留存后，当前可用于目标规划的月预算为 {money(cashflowSummary.safeMonthlyContribution)}。</p>:<p className="mt-3 text-[11px] leading-5 text-slate-500">完成每个月的收入、支出登记后，点击月度表中的「标记已核对」。核对代表你确认该月记录完整；新增或删除该月记录后，系统会自动取消核对。</p>}
+         </div>
+        </section>
+        <section className={card}><SectionTitle eyebrow="MONTHLY RECONCILIATION" title="月度收支与账目核对" description="过去的月份可以标记为已核对；核对状态会决定是否允许自动预算使用该月数据。"/>
+         <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead className="border-b border-slate-200 text-[10px] text-slate-400"><tr><th className="py-3">月份</th><th className="py-3">收入</th><th className="py-3">支出</th><th className="py-3">净结余</th><th className="py-3">账目状态</th><th className="py-3">操作</th></tr></thead><tbody>{[...cashflowSummary.months].reverse().map((month)=><tr key={month.month} className="border-b border-slate-100"><td className="py-3 font-semibold text-slate-700">{month.month}{month.isCurrentMonth?<span className="ml-2 text-[10px] font-normal text-indigo-500">本月</span>:null}</td><td className="py-3 tabular-nums">{money(month.income)}</td><td className="py-3 tabular-nums">{money(month.expense)}</td><td className={"py-3 font-semibold tabular-nums "+(month.net>=0?"text-slate-700":"text-rose-600")}>{money(month.net)}</td><td className="py-3">{month.isCurrentMonth?<span className="text-[10px] text-slate-400">进行中</span>:month.reviewed?<span className="text-[10px] text-emerald-600">已核对</span>:<span className="text-[10px] text-amber-700">未核对</span>}</td><td className="py-3">{!month.isCurrentMonth&&<button disabled={saving} onClick={()=>void reviewCashflowMonth(month.month)} className="text-xs font-semibold text-indigo-600">{month.reviewed?"取消核对":"标记已核对"}</button>}</td></tr>)}</tbody></table></div>
+        </section>
+        <section className={card}><SectionTitle eyebrow="CASH FLOW ENTRIES" title="收支明细" description="按人民币折算汇总；每笔记录保留原币种和汇率，便于审计。"/>
+         <div className="mb-4 flex flex-wrap gap-2">{[{value:"ALL",label:"全部"},{value:"income",label:"收入"},{value:"expense",label:"支出"}].map((item)=><button key={item.value} onClick={()=>setCashflowFilter(item.value)} className={"rounded-lg px-3 py-2 text-[10px] font-semibold "+(cashflowFilter===item.value?"bg-indigo-600 text-white":"bg-slate-100 text-slate-600")}>{item.label}</button>)}</div>
+         {filteredCashflows.length?<div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="border-b border-slate-200 text-[10px] text-slate-400"><tr><th className="py-3">日期</th><th className="py-3">类型</th><th className="py-3">类别</th><th className="py-3">原币金额</th><th className="py-3">人民币金额</th><th className="py-3">备注</th><th className="py-3">操作</th></tr></thead><tbody>{filteredCashflows.slice(0,100).map((flow)=><tr key={flow.id} className="border-b border-slate-100"><td className="py-3 tabular-nums text-slate-500">{flow.flow_date}</td><td className={"py-3 font-semibold "+(flow.flow_type==="income"?"text-emerald-600":"text-slate-700")}>{flow.flow_type==="income"?"收入":"支出"}</td><td className="py-3 text-slate-600">{(flow.flow_type==="income"?CASHFLOW_INCOME_CATEGORIES:CASHFLOW_EXPENSE_CATEGORIES).find((item)=>item.value===flow.category)?.label||flow.category}</td><td className="py-3 tabular-nums">{flow.currency} {num(flow.amount).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td className="py-3 tabular-nums">{money(num(flow.amount)*num(flow.fx_to_cny||1))}</td><td className="max-w-[180px] truncate py-3 text-slate-400">{flow.note||"—"}</td><td className="py-3"><button onClick={()=>void deleteCashflow(flow)} className="text-xs font-semibold text-rose-600">删除</button></td></tr>)}</tbody></table><p className="mt-3 text-[10px] text-slate-400">最多显示最近 100 笔记录；月度统计使用已加载的最近 1000 笔。</p></div>:<EmptyState title="还没有家庭收支记录" detail="先录入工资、奖金、房租、餐饮、交通等真实收支，再逐月核对。投资买卖和账户间转账不要重复录入。"/>}
+        </section>
+       </>}
+      </div>}
+
+      {view==="risk"&&<div className="space-y-5">
        <section className={card}>
         <SectionTitle eyebrow="PORTFOLIO STRESS LAB" title="组合压力测试" description="用可编辑的假设冲击当前资产类别，观察组合可能承受的损失；这是情景分析，不是行情预测或收益保证。"/>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{STRESS_SCENARIOS.map((scenario)=><button key={scenario.id} onClick={()=>applyStressScenario(scenario.id)} className={"rounded-xl border p-3 text-left transition "+(stressScenarioId===scenario.id?"border-indigo-500 bg-indigo-50":"border-slate-200 bg-white hover:border-indigo-300")}><span className="block text-xs font-semibold text-slate-800">{scenario.name}</span><span className="mt-1 block text-[10px] leading-5 text-slate-500">{scenario.description}</span></button>)}</div>
@@ -839,7 +924,16 @@ export default function WealthOS() {
    </div>
   </div>
 
-  {showTransactionForm&&<div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4"><div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><div><p className="text-[10px] font-bold tracking-[.18em] text-indigo-500">LEDGER ENTRY</p><h3 className="mt-1 text-lg font-semibold text-slate-950">新增交易流水</h3></div><button onClick={()=>setShowTransactionForm(false)} className="rounded-lg px-3 py-2 text-slate-400 hover:bg-slate-100">✕</button></div>
+  {showCashflowForm&&<div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4"><div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><div><p className="text-[10px] font-bold tracking-[.18em] text-indigo-500">HOUSEHOLD CASH FLOW</p><h3 className="mt-1 text-lg font-semibold text-slate-950">新增收入 / 支出</h3></div><button onClick={()=>setShowCashflowForm(false)} className="rounded-lg px-3 py-2 text-slate-400 hover:bg-slate-100">✕</button></div>
+    <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs text-slate-500">收支类型<select className={input+" mt-1"} value={cashflowForm.flow_type} onChange={(e)=>{const type=e.target.value as CashflowType;setCashflowForm((f)=>({...f,flow_type:type,category:type==="income"?"salary":"housing"}));}}><option value="income">收入</option><option value="expense">支出</option></select></label><label className="text-xs text-slate-500">收支类别<select className={input+" mt-1"} value={cashflowForm.category} onChange={(e)=>setCashflowForm((f)=>({...f,category:e.target.value}))}>{(cashflowForm.flow_type==="income"?CASHFLOW_INCOME_CATEGORIES:CASHFLOW_EXPENSE_CATEGORIES).map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+     <label className="text-xs text-slate-500">发生日期<input className={input+" mt-1"} type="date" max={today()} value={cashflowForm.flow_date} onChange={(e)=>setCashflowForm((f)=>({...f,flow_date:e.target.value}))}/></label><label className="text-xs text-slate-500">金额<input className={input+" mt-1"} type="number" min="0.01" step="0.01" value={cashflowForm.amount} onChange={(e)=>setCashflowForm((f)=>({...f,amount:e.target.value}))}/></label>
+     <label className="text-xs text-slate-500">币种<select className={input+" mt-1"} value={cashflowForm.currency} onChange={(e)=>setCashflowForm((f)=>({...f,currency:e.target.value,fx_to_cny:e.target.value==="CNY"?"1":f.fx_to_cny}))}><option value="CNY">CNY · 人民币</option><option value="USD">USD · 美元</option><option value="HKD">HKD · 港币</option><option value="JPY">JPY · 日元</option><option value="EUR">EUR · 欧元</option><option value="GBP">GBP · 英镑</option></select></label><label className="text-xs text-slate-500">兑人民币汇率<input className={input+" mt-1"} type="number" min="0.000001" step="any" disabled={cashflowForm.currency==="CNY"} value={cashflowForm.currency==="CNY"?"1":cashflowForm.fx_to_cny} onChange={(e)=>setCashflowForm((f)=>({...f,fx_to_cny:e.target.value}))}/></label></div>
+    <textarea className={input+" mt-3"} rows={2} value={cashflowForm.note} onChange={(e)=>setCashflowForm((f)=>({...f,note:e.target.value}))} placeholder="备注，例如工资发放、房租、水电费等"/>
+    <div className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">这是家庭收支账本，不会直接改变资产账户余额。基金申购、卖出、资产账户之间转账请继续在「交易账本」中记录，以免重复计算。</div>
+    <div className="mt-4 flex justify-end gap-2"><button onClick={()=>setShowCashflowForm(false)} className={button+" border border-slate-200 bg-white text-slate-600"}>取消</button><button disabled={saving||!cashflowReady} onClick={()=>void createCashflow()} className={button+" bg-indigo-600 text-white"}>{saving?"保存中…":"确认入账"}</button></div>
+   </div></div>}
+
+   {showTransactionForm&&<div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/45 p-4"><div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><div><p className="text-[10px] font-bold tracking-[.18em] text-indigo-500">LEDGER ENTRY</p><h3 className="mt-1 text-lg font-semibold text-slate-950">新增交易流水</h3></div><button onClick={()=>setShowTransactionForm(false)} className="rounded-lg px-3 py-2 text-slate-400 hover:bg-slate-100">✕</button></div>
    <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs text-slate-500">交易资产<select className={input+" mt-1"} value={txForm.asset_id} onChange={(e)=>{const asset=activeAssets.find((item)=>item.id===e.target.value);setTxForm((f)=>({...f,asset_id:e.target.value,fx_rate:String(asset?.fx_to_cny||1)}));}}><option value="">选择资产</option>{activeAssets.map((asset)=><option key={asset.id} value={asset.id}>{asset.name} · {assetTypes.find((item)=>item.value===asset.asset_type)?.label}</option>)}</select></label>
     <label className="text-xs text-slate-500">交易类型<select className={input+" mt-1"} value={txForm.transaction_type} onChange={(e)=>setTxForm((f)=>({...f,transaction_type:e.target.value as TxType}))}>{transactionTypes.map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
     <label className="text-xs text-slate-500">交易日期<input className={input+" mt-1"} type="date" value={txForm.trade_date} onChange={(e)=>setTxForm((f)=>({...f,trade_date:e.target.value}))}/></label>
