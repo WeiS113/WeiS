@@ -9,6 +9,7 @@ import { calculateAssetPosition } from "../lib/wealth-calculations";
 import { calculateConcentration, calculateStressTest, STRESS_SCENARIOS, type StressShockSet } from "../lib/wealth-risk";
 import { buildGoalFundingPlan } from "../lib/wealth-goals";
 import { buildGoalAssetFunding } from "../lib/wealth-goal-assets";
+import { buildGoalContributionSummary, calculateGoalCurrentAmount } from "../lib/wealth-goal-contributions";
 import { buildCashflowSummary, CASHFLOW_EXPENSE_CATEGORIES, CASHFLOW_INCOME_CATEGORIES } from "../lib/wealth-cashflow";
 import {
   ALLOCATION_CLASSES, ALLOCATION_PRESETS, calculateAllocation, compoundValue,
@@ -27,7 +28,8 @@ type CashflowReview = { month_start:string; reviewed_at:string };
 type Position = { asset:Asset; quantity:number; cost:number; marketValue:number; unrealized:number; realized:number; returnPct:number|null; lastTrade:string|null };
 type RiskLevel = "cautious" | "balanced" | "growth" | "aggressive";
 type Profile = { risk_level:RiskLevel; investment_horizon_years:number; monthly_income:number; monthly_expenses:number; monthly_contribution:number; contribution_source:"manual"|"cashflow_3m"; cashflow_buffer_pct:number; emergency_months:number; expected_annual_return:number; inflation_rate:number; target_allocation:Record<AllocationClass,number> };
-type Goal = { id:string; name:string; category:string; target_amount:number; current_amount:number; monthly_contribution:number; target_date:string; priority:number; status:string; funding_mode:"manual"|"linked_assets" };
+type Goal = { id:string; name:string; category:string; target_amount:number; current_amount:number; monthly_contribution:number; target_date:string; priority:number; status:string; funding_mode:"manual"|"linked_assets"; settled_amount?:number|null; completed_at?:string|null };
+type GoalContribution = { id:string; user_id:string; goal_id:string; flow_type:"contribution"|"withdrawal"; contribution_date:string; amount_cny:number; asset_id:string|null; transaction_id:string|null; note:string|null; created_at?:string };
 type GoalAssetLink = { id:string; user_id:string; goal_id:string; asset_id:string; allocation_pct:number; created_at?:string; updated_at?:string };
 type SavedPlan = { id:string; title:string; status:string; portfolio_value:number; recommendations:any[]; created_at:string };
 type SearchResult = { code:string; name:string; kind:"stock"|"fund" };
@@ -126,6 +128,10 @@ export default function WealthOS() {
  const [profile,setProfile]=useState<Profile>(defaultProfile());
  const [goals,setGoals]=useState<Goal[]>([]);
  const [goalAssetLinks,setGoalAssetLinks]=useState<GoalAssetLink[]>([]);
+ const [goalContributions,setGoalContributions]=useState<GoalContribution[]>([]);
+ const [goalLedgerReady,setGoalLedgerReady]=useState(false);
+ const [goalContributionOpenFor,setGoalContributionOpenFor]=useState<string|null>(null);
+ const [goalContributionDraft,setGoalContributionDraft]=useState({flow_type:"contribution" as "contribution"|"withdrawal",contribution_date:today(),amount_cny:"",asset_id:"",transaction_id:"",note:""});
  const [goalLinksReady,setGoalLinksReady]=useState(false);
  const [goalLinkOpenFor,setGoalLinkOpenFor]=useState<string|null>(null);
  const [goalLinkDraft,setGoalLinkDraft]=useState({asset_id:"",allocation_pct:"100"});
@@ -157,7 +163,7 @@ export default function WealthOS() {
   const {data:{user},error:authError}=await supabase.auth.getUser();
   if(authError||!user){router.replace("/login");return;}
   setUserId(user.id);
-  const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,cashflowResult,cashflowReviewResult,goalLinkResult]=await Promise.all([
+const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,cashflowResult,cashflowReviewResult,goalLinkResult,goalContributionResult]=await Promise.all([
    supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
    supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true}).order("created_at",{ascending:true}),
    supabase.from("wealth_daily_snapshots").select("snapshot_date,net_worth,data_status").eq("user_id",user.id).order("snapshot_date",{ascending:true}).limit(180),
@@ -166,7 +172,8 @@ export default function WealthOS() {
    supabase.from("wealth_rebalance_plans").select("id,title,status,portfolio_value,recommendations,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(5),
    supabase.from("wealth_cashflows").select("*").eq("user_id",user.id).order("flow_date",{ascending:false}).order("created_at",{ascending:false}).limit(1000),
    supabase.from("wealth_cashflow_monthly_reviews").select("month_start,reviewed_at").eq("user_id",user.id).order("month_start",{ascending:false}),
-    supabase.from("wealth_goal_asset_links").select("*").eq("user_id",user.id).order("created_at",{ascending:true})
+    supabase.from("wealth_goal_asset_links").select("*").eq("user_id",user.id).order("created_at",{ascending:true}),
+    supabase.from("wealth_goal_contributions").select("*").eq("user_id",user.id).order("contribution_date",{ascending:false}).order("created_at",{ascending:false}).limit(2000)
   ]);
   if(assetResult.error||txResult.error){
    setCoreReady(false);
@@ -184,6 +191,8 @@ export default function WealthOS() {
   setCashflowReviews(cashflowReviewResult.error?[]:(cashflowReviewResult.data??[]) as CashflowReview[]);
    setGoalLinksReady(!goalLinkResult.error);
    setGoalAssetLinks(goalLinkResult.error?[]:(goalLinkResult.data??[]) as GoalAssetLink[]);
+    setGoalLedgerReady(!goalContributionResult.error);
+    setGoalContributions(goalContributionResult.error?[]:(goalContributionResult.data??[]) as GoalContribution[]);
   const extrasOk=!profileResult.error&&!goalResult.error&&!planResult.error;
   setExtensionsReady(extrasOk);
   if(!extrasOk)setMessage("财富规划数据库尚未升级。资产账本可查看，但规划、目标和再平衡方案需要执行 202612170001_wealth_os.sql。");
@@ -200,7 +209,13 @@ export default function WealthOS() {
  const positions=useMemo<Position[]>(()=>assets.filter((asset)=>!asset.archived).map((asset)=>({asset,...calculateAssetPosition(asset,transactions)})),[assets,transactions]);
   const asOfDate=today();
   const goalAssetFunding=useMemo(()=>buildGoalAssetFunding(goals,goalAssetLinks,positions.map((position)=>({id:position.asset.id,name:position.asset.name,asset_type:position.asset.asset_type,archived:position.asset.archived,market_value:position.marketValue}))),[goals,goalAssetLinks,positions]);
-   const goalBalanceById=useMemo(()=>new Map(goalAssetFunding.goalBalances.map((item)=>[item.goalId,item] as const)),[goalAssetFunding]);
+    const goalContributionSummaries=useMemo(()=>buildGoalContributionSummary(goals,goalContributions,asOfDate),[goals,goalContributions,asOfDate]);
+    const goalContributionById=useMemo(()=>new Map(goalContributionSummaries.map((item)=>[item.goalId,item] as const)),[goalContributionSummaries]);
+    const goalBalanceById=useMemo(()=>new Map(goalAssetFunding.goalBalances.map((item)=>{
+     const goal=goals.find((row)=>row.id===item.goalId),summary=goalContributionById.get(item.goalId);
+     const currentAmount=calculateGoalCurrentAmount({fundingMode:item.fundingMode,manualAmount:item.manualAmount,linkedAmount:item.linkedAmount,netContributions:summary?.netContributions??0,settledAmount:goal?.status==="completed"?goal.settled_amount:null});
+     return [item.goalId,{...item,currentAmount}] as const;
+    })),[goalAssetFunding,goalContributionById,goals]);
    const goalEligiblePositions=positions.filter((position)=>position.asset.asset_type!=="liability"&&position.marketValue>0&&num(position.asset.current_price)>0&&!!position.asset.price_as_of);
    const goalAssetAvailablePct=(assetId:string,goalId:string)=>Math.max(0,100-goalAssetLinks.filter((link)=>link.asset_id===assetId&&link.goal_id!==goalId).reduce((sum,link)=>sum+num(link.allocation_pct),0));
    const cashflowSummary=useMemo(()=>buildCashflowSummary(cashflows,cashflowReviews.map((item)=>item.month_start),asOfDate,profile.cashflow_buffer_pct),[cashflows,cashflowReviews,profile.cashflow_buffer_pct,asOfDate]);
@@ -227,6 +242,9 @@ export default function WealthOS() {
  const stressResult=useMemo(()=>calculateStressTest(positions,stressShocks),[positions,stressShocks]);
  const goalFundingPlan=useMemo(()=>buildGoalFundingPlan(goals.map((goal)=>({...goal,current_amount:goalBalanceById.get(goal.id)?.currentAmount??goal.current_amount})),effectiveMonthlyContribution,asOfDate),[goals,effectiveMonthlyContribution,goalBalanceById,asOfDate]);
  const goalFundingById=useMemo(()=>new Map(goalFundingPlan.lines.map((line)=>[line.id,line])),[goalFundingPlan]);
+  const activeGoalMonthlyPlan=goals.filter((goal)=>goal.status==="active").reduce((sum,goal)=>sum+num(goal.monthly_contribution),0);
+  const activeGoalMonthlyActual=goals.filter((goal)=>goal.status==="active").reduce((sum,goal)=>sum+(goalContributionById.get(goal.id)?.monthContributed??0),0);
+  const activeGoalMonthlyRemaining=goals.filter((goal)=>goal.status==="active").reduce((sum,goal)=>sum+Math.max(0,num(goal.monthly_contribution)-(goalContributionById.get(goal.id)?.monthContributed??0)),0);
  const maxDrift=allocationRows.reduce((max,row)=>Math.max(max,Math.abs(row.differenceWeight)),0);
  const largestWeight=totalAssets>0?Math.max(0,...positions.filter((p)=>p.asset.asset_type!=="liability").map((p)=>p.marketValue/totalAssets)):0;
  const health=portfolioHealth({cash:liquidValue,monthlyExpenses:effectiveMonthlyExpenses,liabilities,assets:totalAssets,largestPosition:largestWeight,allocationDrift:maxDrift});
@@ -352,6 +370,7 @@ export default function WealthOS() {
   setShowTransactionForm(false);setMessage("交易已入账"+(cashLeg?"，现金结算分录已同步生成。":"。"));await load();
  }
  async function deleteTransaction(tx:Tx) {
+  if(goalContributions.some((item)=>item.transaction_id===tx.id)){setMessage("这笔交易已被财务目标流水引用。请先删除对应的目标资金归属记录，再删除原交易；原交易不会因删除归属记录而自动删除。");return;}
   if(!window.confirm("确定删除这笔交易？关联的现金结算分录会一并删除，历史核算将重新计算。"))return;
   const meta=settlementMeta(tx.note);
   const pair=meta?transactions.find((row)=>settlementMeta(row.note)?.groupId===meta.groupId&&settlementMeta(row.note)?.leg==="CASH"):undefined;
@@ -422,7 +441,66 @@ export default function WealthOS() {
   setGoalForm({name:"",category:"general",target_amount:"",current_amount:"0",monthly_contribution:"0",target_date:"",priority:"2"});
   setShowGoalForm(false);setMessage("财务目标已保存。");
  }
- async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
+   function openGoalContributionForm(goal:Goal) {
+   if(!goalLedgerReady){setMessage("请先执行 202612180003_wealth_goal_contributions.sql 数据库升级。");return;}
+   setGoalContributionDraft({flow_type:"contribution",contribution_date:today(),amount_cny:"",asset_id:"",transaction_id:"",note:""});
+   setGoalContributionOpenFor(goal.id);
+  }
+  async function saveGoalContribution(goal:Goal) {
+   if(!goalLedgerReady){setMessage("请先执行 202612180003_wealth_goal_contributions.sql 数据库升级。");return;}
+   if(goal.status!=="active"){setMessage("已结算目标不能新增资金流水，请先重新开启目标。");return;}
+   const amount=Math.round(num(goalContributionDraft.amount_cny)*100)/100;
+   const linkedTx=transactions.find((tx)=>tx.id===goalContributionDraft.transaction_id);
+   const linkedAsset=activeAssets.find((asset)=>asset.id===goalContributionDraft.asset_id);
+   if(amount<=0||!goalContributionDraft.contribution_date||goalContributionDraft.contribution_date>today()){setMessage("请填写有效的人民币金额和不晚于今天的日期。");return;}
+   if(goalContributionDraft.asset_id&&!linkedAsset){setMessage("所选关联账户不存在或已归档。");return;}
+   if(goal.funding_mode==="linked_assets"&&!linkedTx){setMessage("账户联动模式下，投入/提取必须关联一笔真实资产交易，确保账户市值已同步变化。");return;}
+   if(goalContributionDraft.flow_type==="withdrawal"&&goal.funding_mode==="manual"&&amount>(goalBalanceById.get(goal.id)?.currentAmount??goal.current_amount)+0.01){setMessage("提取金额超过该目标当前可用积累金额。");return;}
+   if(linkedTx){
+    const allowed=goalContributionDraft.flow_type==="contribution"?["BUY","CASH_IN","INCOME","ADJUSTMENT"]:["SELL","CASH_OUT","FEE"];
+    if(!allowed.includes(linkedTx.transaction_type)){setMessage("该交易类型与投入/提取方向不匹配，请重新选择。");return;}
+    if(linkedTx.trade_date!==goalContributionDraft.contribution_date){setMessage("关联交易的日期与资金流水日期必须一致，请重新选择交易或日期。");return;}
+    if(goalContributionDraft.asset_id&&goalContributionDraft.asset_id!==linkedTx.asset_id){setMessage("关联账户必须与所选交易对应的资产账户一致。");return;}
+    if(amount>num(linkedTx.amount)*num(linkedTx.fx_rate||1)+0.01){setMessage("目标归属金额不能超过关联交易的人民币金额。");return;}
+   }
+   setSaving(true);setMessage("");
+   const {data,error}=await supabase.from("wealth_goal_contributions").insert({user_id:userId,goal_id:goal.id,flow_type:goalContributionDraft.flow_type,contribution_date:goalContributionDraft.contribution_date,amount_cny:amount,asset_id:goalContributionDraft.asset_id||null,transaction_id:goalContributionDraft.transaction_id||null,note:goalContributionDraft.note.trim()||null}).select("*").single();
+   setSaving(false);
+   if(error||!data){setMessage("目标资金流水保存失败："+(error?.message||"未知错误"));return;}
+   setGoalContributions((old)=>[data as GoalContribution,...old].sort((a,b)=>b.contribution_date.localeCompare(a.contribution_date)||String(b.created_at??"").localeCompare(String(a.created_at??""))));
+   setGoalContributionOpenFor(null);
+   setMessage(goal.funding_mode==="linked_assets"?"资金归属流水已保存。该目标进度仍按关联账户当前市值计算，不会重复叠加这笔流水。":"目标资金流水已保存，目标进度已按投入/提取净额更新。");
+  }
+  async function deleteGoalContribution(item:GoalContribution) {
+   if(!window.confirm("仅删除这条目标资金归属记录？原资产交易不会被删除，手动目标进度会相应重新计算。"))return;
+   const {error}=await supabase.from("wealth_goal_contributions").delete().eq("id",item.id).eq("user_id",userId);
+   if(error){setMessage("删除目标资金流水失败："+error.message);return;}
+   setGoalContributions((old)=>old.filter((row)=>row.id!==item.id));setMessage("目标资金归属记录已删除，原资产交易保持不变。");
+  }
+  async function settleGoal(goal:Goal) {
+   if(!goalLedgerReady){setMessage("请先执行 202612180003_wealth_goal_contributions.sql 数据库升级。");return;}
+   const amount=goalBalanceById.get(goal.id)?.currentAmount??goal.current_amount;
+   const underTarget=amount+0.005<goal.target_amount;
+   const prompt=underTarget?"当前追踪金额 "+money(amount)+" 尚未达到目标金额 "+money(goal.target_amount)+"。仍要结算并释放该目标的账户资金归属吗？":"当前追踪金额为 "+money(amount)+"。结算后会保存最终金额快照，并释放该目标的账户资金归属。继续吗？";
+   if(!window.confirm(prompt))return;
+   setSaving(true);setMessage("");
+   const {error}=await supabase.rpc("settle_wealth_goal",{p_goal_id:goal.id,p_settled_amount:amount});
+   setSaving(false);
+   if(error){setMessage("目标结算失败："+error.message);return;}
+   setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,status:"completed",settled_amount:amount,completed_at:new Date().toISOString()}:item));
+   setGoalAssetLinks((old)=>old.filter((item)=>item.goal_id!==goal.id));
+   setGoalContributionOpenFor(null);setMessage("目标已结算，最终追踪金额 "+money(amount)+" 已保存，原账户分配比例已释放。结算不会自动转账或消费。");
+  }
+  async function reopenGoal(goal:Goal) {
+   if(!window.confirm("重新开启该目标？历史结算快照将清除，手动目标将恢复按期初金额和资金流水计算；账户联动目标需要重新关联资产账户。"))return;
+   setSaving(true);setMessage("");
+   const {error}=await supabase.from("wealth_goals").update({status:"active",settled_amount:null,completed_at:null,updated_at:new Date().toISOString()}).eq("id",goal.id).eq("user_id",userId);
+   setSaving(false);
+   if(error){setMessage("重新开启目标失败："+error.message);return;}
+   setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,status:"active",settled_amount:null,completed_at:null}:item));
+   setMessage(goal.funding_mode==="linked_assets"?"目标已重新开启。结算时释放的账户关联不会自动恢复，请重新关联资金来源。":"目标已重新开启，原资金流水记录仍保留。");
+  }
+async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
    if(!goalLinksReady){setMessage("请先执行 202612180002_wealth_goal_asset_links.sql 数据库升级。");return;}
    if(goal.funding_mode===mode)return;
    const warning=mode==="manual"?"切换手动模式后，将使用此前保存的手动积累金额；账户关联记录会保留，但不参与当前进度计算。确定继续？":"启用账户联动后，目标积累将按关联账户当前市值及分配比例自动计算；原手动金额保留但不再参与进度。";
@@ -492,15 +570,16 @@ export default function WealthOS() {
   setMessage(failed?("已应用 "+succeeded.size+"/"+results.length+" 项建议；"+failed+" 项保存失败，请检查后单独重试。"):"已将建议月投入保存到所有有效目标。");
  }
  async function deleteGoal(goal:Goal) {
-  if(!window.confirm("确定删除目标“"+goal.name+"”？"))return;
+  if(!window.confirm("确定删除目标“"+goal.name+"”？该操作也会删除其目标资金流水和账户关联记录，但不会删除资产账户及原始交易。"))return;
   const {error}=await supabase.from("wealth_goals").delete().eq("id",goal.id).eq("user_id",userId);
   if(error){setMessage("删除目标失败："+error.message);return;}
   setGoals((old)=>old.filter((item)=>item.id!==goal.id));
    setGoalAssetLinks((old)=>old.filter((item)=>item.goal_id!==goal.id));
+   setGoalContributions((old)=>old.filter((item)=>item.goal_id!==goal.id));
  }
  async function updateGoalProgress(goal:Goal) {
   if(goal.funding_mode==="linked_assets"){setMessage("该目标已启用账户联动，积累金额根据关联账户市值自动计算，不能手动覆盖。");return;}
-  const raw=window.prompt("输入该目标目前已积累金额（人民币）",String(goal.current_amount));
+  const raw=window.prompt("输入尚未通过下方流水登记的期初积累金额（人民币）。系统会在此基础上叠加已登记投入/提取。",String(goal.current_amount));
   if(raw===null)return;
   const value=Number(raw);
   if(!Number.isFinite(value)||value<0){setMessage("目标当前金额无效。");return;}
