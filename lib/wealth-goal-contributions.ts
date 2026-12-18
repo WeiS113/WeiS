@@ -12,7 +12,7 @@ export function buildGoalContributionSummary(goals:GoalContributionGoalInput[],r
  for(const goal of goals)grouped.set(goal.id,{goalId:goal.id,totalContributed:0,totalWithdrawn:0,netContributions:0,monthContributed:0,monthWithdrawn:0,monthNet:0,eventCount:0,lastActivityDate:null});
  for(const record of records){
   const summary=grouped.get(record.goal_id),date=String(record.contribution_date||""),amount=finite(record.amount_cny);
-  if(!summary||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||date>asOfDate||amount<=0)continue;
+  if(!summary||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>asOfDate||amount<=0)continue;
   if(record.flow_type==="contribution")summary.totalContributed+=amount;
   else if(record.flow_type==="withdrawal")summary.totalWithdrawn+=amount;
   else continue;
