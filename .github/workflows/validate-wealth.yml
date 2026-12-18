@@ -57,6 +57,8 @@ on:
       - "lib/wealth-risk.test.mjs"
       - "lib/wealth-goals.ts"
       - "lib/wealth-goals.test.mjs"
+      - "lib/wealth-goal-assets.ts"
+      - "lib/wealth-goal-assets.test.mjs"
       - "lib/wealth-cashflow.ts"
       - "lib/wealth-cashflow.test.mjs"
       - "supabase/migrations/**"
