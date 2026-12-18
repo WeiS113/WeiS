@@ -33,14 +33,16 @@ declare
 begin
  select user_id into goal_owner from public.wealth_goals where id=new.goal_id;
  if goal_owner is null or goal_owner<>new.user_id then raise exception 'Goal and link must belong to the same user'; end if;
- select user_id,asset_type,archived into asset_owner,asset_kind,asset_archived from public.wealth_assets where id=new.asset_id;
+ select user_id,asset_type,archived into asset_owner,asset_kind,asset_archived from public.wealth_assets where id=new.asset_id for update;
  if asset_owner is null or asset_owner<>new.user_id then raise exception 'Asset and link must belong to the same user'; end if;
  if asset_kind='liability' or asset_archived then raise exception 'Only active non-liability asset accounts can be linked to goals'; end if;
  if new.allocation_pct<=0 or new.allocation_pct>100 then raise exception 'Allocation percentage must be greater than 0 and no more than 100'; end if;
  if tg_op='UPDATE' then excluded_id:=old.id; end if;
  select coalesce(sum(allocation_pct),0) into other_allocations
  from public.wealth_goal_asset_links
- where asset_id=new.asset_id and user_id=new.user_id and (excluded_id is null or id<>excluded_id);
+ where asset_id=new.asset_id and user_id=new.user_id
+   and not (goal_id=new.goal_id and asset_id=new.asset_id)
+   and (excluded_id is null or id<>excluded_id);
  if other_allocations+new.allocation_pct>100.00 then raise exception 'Account allocation across goals cannot exceed 100%%'; end if;
  new.updated_at:=now();
  return new;
