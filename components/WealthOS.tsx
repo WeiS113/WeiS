@@ -8,6 +8,7 @@ import WealthAnalytics from "./WealthAnalytics";
 import { calculateAssetPosition } from "../lib/wealth-calculations";
 import { calculateConcentration, calculateStressTest, STRESS_SCENARIOS, type StressShockSet } from "../lib/wealth-risk";
 import { buildGoalFundingPlan } from "../lib/wealth-goals";
+import { buildGoalAssetFunding } from "../lib/wealth-goal-assets";
 import { buildCashflowSummary, CASHFLOW_EXPENSE_CATEGORIES, CASHFLOW_INCOME_CATEGORIES } from "../lib/wealth-cashflow";
 import {
   ALLOCATION_CLASSES, ALLOCATION_PRESETS, calculateAllocation, compoundValue,
@@ -26,7 +27,8 @@ type CashflowReview = { month_start:string; reviewed_at:string };
 type Position = { asset:Asset; quantity:number; cost:number; marketValue:number; unrealized:number; realized:number; returnPct:number|null; lastTrade:string|null };
 type RiskLevel = "cautious" | "balanced" | "growth" | "aggressive";
 type Profile = { risk_level:RiskLevel; investment_horizon_years:number; monthly_income:number; monthly_expenses:number; monthly_contribution:number; contribution_source:"manual"|"cashflow_3m"; cashflow_buffer_pct:number; emergency_months:number; expected_annual_return:number; inflation_rate:number; target_allocation:Record<AllocationClass,number> };
-type Goal = { id:string; name:string; category:string; target_amount:number; current_amount:number; monthly_contribution:number; target_date:string; priority:number; status:string };
+type Goal = { id:string; name:string; category:string; target_amount:number; current_amount:number; monthly_contribution:number; target_date:string; priority:number; status:string; funding_mode:"manual"|"linked_assets" };
+type GoalAssetLink = { id:string; user_id:string; goal_id:string; asset_id:string; allocation_pct:number; created_at?:string; updated_at?:string };
 type SavedPlan = { id:string; title:string; status:string; portfolio_value:number; recommendations:any[]; created_at:string };
 type SearchResult = { code:string; name:string; kind:"stock"|"fund" };
 type Quote = { code:string; name:string; kind:"stock"|"fund"; price:number|null; change:number|null; time:string|null; source:string };
@@ -123,6 +125,10 @@ export default function WealthOS() {
  const [snapshots,setSnapshots]=useState<{snapshot_date:string;net_worth:number;data_status:string}[]>([]);
  const [profile,setProfile]=useState<Profile>(defaultProfile());
  const [goals,setGoals]=useState<Goal[]>([]);
+ const [goalAssetLinks,setGoalAssetLinks]=useState<GoalAssetLink[]>([]);
+ const [goalLinksReady,setGoalLinksReady]=useState(false);
+ const [goalLinkOpenFor,setGoalLinkOpenFor]=useState<string|null>(null);
+ const [goalLinkDraft,setGoalLinkDraft]=useState({asset_id:"",allocation_pct:"100"});
  const [savedPlans,setSavedPlans]=useState<SavedPlan[]>([]);
  const [showAssetForm,setShowAssetForm]=useState(false);
  const [showTransactionForm,setShowTransactionForm]=useState(false);
@@ -151,7 +157,7 @@ export default function WealthOS() {
   const {data:{user},error:authError}=await supabase.auth.getUser();
   if(authError||!user){router.replace("/login");return;}
   setUserId(user.id);
-  const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,cashflowResult,cashflowReviewResult]=await Promise.all([
+  const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,cashflowResult,cashflowReviewResult,goalLinkResult]=await Promise.all([
    supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
    supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true}).order("created_at",{ascending:true}),
    supabase.from("wealth_daily_snapshots").select("snapshot_date,net_worth,data_status").eq("user_id",user.id).order("snapshot_date",{ascending:true}).limit(180),
@@ -159,7 +165,8 @@ export default function WealthOS() {
    supabase.from("wealth_goals").select("*").eq("user_id",user.id).order("target_date",{ascending:true}),
    supabase.from("wealth_rebalance_plans").select("id,title,status,portfolio_value,recommendations,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(5),
    supabase.from("wealth_cashflows").select("*").eq("user_id",user.id).order("flow_date",{ascending:false}).order("created_at",{ascending:false}).limit(1000),
-   supabase.from("wealth_cashflow_monthly_reviews").select("month_start,reviewed_at").eq("user_id",user.id).order("month_start",{ascending:false})
+   supabase.from("wealth_cashflow_monthly_reviews").select("month_start,reviewed_at").eq("user_id",user.id).order("month_start",{ascending:false}),
+    supabase.from("wealth_goal_asset_links").select("*").eq("user_id",user.id).order("created_at",{ascending:true})
   ]);
   if(assetResult.error||txResult.error){
    setCoreReady(false);
@@ -175,6 +182,8 @@ export default function WealthOS() {
   setCashflowReady(cashflowTablesReady);
   setCashflows(cashflowResult.error?[]:(cashflowResult.data??[]) as Cashflow[]);
   setCashflowReviews(cashflowReviewResult.error?[]:(cashflowReviewResult.data??[]) as CashflowReview[]);
+   setGoalLinksReady(!goalLinkResult.error);
+   setGoalAssetLinks(goalLinkResult.error?[]:(goalLinkResult.data??[]) as GoalAssetLink[]);
   const extrasOk=!profileResult.error&&!goalResult.error&&!planResult.error;
   setExtensionsReady(extrasOk);
   if(!extrasOk)setMessage("财富规划数据库尚未升级。资产账本可查看，但规划、目标和再平衡方案需要执行 202612170001_wealth_os.sql。");
@@ -182,7 +191,7 @@ export default function WealthOS() {
    const row=profileResult.data as any;
    setProfile({...defaultProfile(),...row,investment_horizon_years:num(row.investment_horizon_years),monthly_income:num(row.monthly_income),monthly_expenses:num(row.monthly_expenses),monthly_contribution:num(row.monthly_contribution),contribution_source:row.contribution_source==="cashflow_3m"?"cashflow_3m":"manual",cashflow_buffer_pct:Math.max(0,Math.min(50,num(row.cashflow_buffer_pct??20))),emergency_months:num(row.emergency_months),expected_annual_return:num(row.expected_annual_return),inflation_rate:num(row.inflation_rate),target_allocation:normalizeTargets(row.target_allocation||ALLOCATION_PRESETS.balanced)});
   }else setProfile(defaultProfile());
-  setGoals(((goalResult.data??[]) as any[]).map((row)=>({...row,target_amount:num(row.target_amount),current_amount:num(row.current_amount),monthly_contribution:num(row.monthly_contribution),priority:num(row.priority)})) as Goal[]);
+  setGoals(((goalResult.data??[]) as any[]).map((row)=>({...row,target_amount:num(row.target_amount),current_amount:num(row.current_amount),monthly_contribution:num(row.monthly_contribution),priority:num(row.priority),funding_mode:row.funding_mode==="linked_assets"?"linked_assets":"manual"})) as Goal[]);
   setSavedPlans(((planResult.data??[]) as any[]).map((row)=>({...row,portfolio_value:num(row.portfolio_value),recommendations:Array.isArray(row.recommendations)?row.recommendations:[]})) as SavedPlan[]);
   setLoading(false);
  },[router]);
@@ -190,7 +199,11 @@ export default function WealthOS() {
 
  const positions=useMemo<Position[]>(()=>assets.filter((asset)=>!asset.archived).map((asset)=>({asset,...calculateAssetPosition(asset,transactions)})),[assets,transactions]);
   const asOfDate=today();
-  const cashflowSummary=useMemo(()=>buildCashflowSummary(cashflows,cashflowReviews.map((item)=>item.month_start),asOfDate,profile.cashflow_buffer_pct),[cashflows,cashflowReviews,profile.cashflow_buffer_pct,asOfDate]);
+  const goalAssetFunding=useMemo(()=>buildGoalAssetFunding(goals,goalAssetLinks,positions.map((position)=>({id:position.asset.id,name:position.asset.name,asset_type:position.asset.asset_type,archived:position.asset.archived,market_value:position.marketValue}))),[goals,goalAssetLinks,positions]);
+   const goalBalanceById=useMemo(()=>new Map(goalAssetFunding.goalBalances.map((item)=>[item.goalId,item])),[goalAssetFunding]);
+   const goalEligiblePositions=positions.filter((position)=>position.asset.asset_type!=="liability"&&position.marketValue>0&&num(position.asset.current_price)>0&&!!position.asset.price_as_of);
+   const goalAssetAvailablePct=(assetId:string,goalId:string)=>Math.max(0,100-goalAssetLinks.filter((link)=>link.asset_id===assetId&&link.goal_id!==goalId).reduce((sum,link)=>sum+num(link.allocation_pct),0));
+   const cashflowSummary=useMemo(()=>buildCashflowSummary(cashflows,cashflowReviews.map((item)=>item.month_start),asOfDate,profile.cashflow_buffer_pct),[cashflows,cashflowReviews,profile.cashflow_buffer_pct,asOfDate]);
   const cashflowAutoReady=cashflowReady&&cashflowSummary.autoSourceReady;
   const cashflowSourceActive=profile.contribution_source==="cashflow_3m";
   const effectiveMonthlyContribution=cashflowSourceActive?(cashflowAutoReady?cashflowSummary.safeMonthlyContribution:0):profile.monthly_contribution;
@@ -212,7 +225,7 @@ export default function WealthOS() {
  const concentration=useMemo(()=>calculateConcentration(positions),[positions]);
  const stressShocks=useMemo(()=>Object.fromEntries(ALLOCATION_CLASSES.map(({key})=>[key,Number(stressShockInputs[key])])) as StressShockSet,[stressShockInputs]);
  const stressResult=useMemo(()=>calculateStressTest(positions,stressShocks),[positions,stressShocks]);
- const goalFundingPlan=useMemo(()=>buildGoalFundingPlan(goals,effectiveMonthlyContribution,today()),[goals,effectiveMonthlyContribution]);
+ const goalFundingPlan=useMemo(()=>buildGoalFundingPlan(goals.map((goal)=>({...goal,current_amount:goalBalanceById.get(goal.id)?.currentAmount??goal.current_amount})),effectiveMonthlyContribution,asOfDate),[goals,effectiveMonthlyContribution,goalBalanceById,asOfDate]);
  const goalFundingById=useMemo(()=>new Map(goalFundingPlan.lines.map((line)=>[line.id,line])),[goalFundingPlan]);
  const maxDrift=allocationRows.reduce((max,row)=>Math.max(max,Math.abs(row.differenceWeight)),0);
  const largestWeight=totalAssets>0?Math.max(0,...positions.filter((p)=>p.asset.asset_type!=="liability").map((p)=>p.marketValue/totalAssets)):0;
@@ -409,7 +422,46 @@ export default function WealthOS() {
   setGoalForm({name:"",category:"general",target_amount:"",current_amount:"0",monthly_contribution:"0",target_date:"",priority:"2"});
   setShowGoalForm(false);setMessage("财务目标已保存。");
  }
- async function saveGoalPlan(goal:Goal,monthlyOverride?:number) {
+ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
+   if(!goalLinksReady){setMessage("请先执行 202612180002_wealth_goal_asset_links.sql 数据库升级。");return;}
+   if(goal.funding_mode===mode)return;
+   const warning=mode==="manual"?"切换手动模式后，将使用此前保存的手动积累金额；账户关联记录会保留，但不参与当前进度计算。确定继续？":"启用账户联动后，目标积累将按关联账户当前市值及分配比例自动计算；原手动金额保留但不再参与进度。";
+   if(mode==="manual"&&!window.confirm(warning))return;
+   setSaving(true);setMessage("");
+   const {error}=await supabase.from("wealth_goals").update({funding_mode:mode,updated_at:new Date().toISOString()}).eq("id",goal.id).eq("user_id",userId);
+   setSaving(false);
+   if(error){setMessage("目标资金追踪方式更新失败："+error.message);return;}
+   setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,funding_mode:mode}:item));
+   setMessage(mode==="linked_assets"?"已启用账户联动。请将现金、存款或投资账户关联到该目标。":"已切换为手动积累模式；原账户关联仍保留，可再次启用。");
+  }
+  function openGoalAssetLinkForm(goal:Goal) {
+   if(!goalLinksReady){setMessage("请先执行 202612180002_wealth_goal_asset_links.sql 数据库升级。");return;}
+   const existing=goalAssetLinks.find((link)=>link.goal_id===goal.id&&link.asset_id===goalLinkDraft.asset_id);
+   const assetId=existing?.asset_id||goalEligiblePositions[0]?.asset.id||"";
+   const own=goalAssetLinks.find((link)=>link.goal_id===goal.id&&link.asset_id===assetId);
+   setGoalLinkDraft({asset_id:assetId,allocation_pct:String(own?.allocation_pct??goalAssetAvailablePct(assetId,goal.id))});
+   setGoalLinkOpenFor(goal.id);
+  }
+  async function saveGoalAssetLink(goal:Goal) {
+   if(!goalLinksReady){setMessage("请先执行 202612180002_wealth_goal_asset_links.sql 数据库升级。");return;}
+   const asset=goalEligiblePositions.find((position)=>position.asset.id===goalLinkDraft.asset_id);
+   const pct=Math.round(num(goalLinkDraft.allocation_pct)*100)/100;
+   const available=goalAssetAvailablePct(goalLinkDraft.asset_id,goal.id);
+   if(!asset||pct<=0||pct>available+0.0001){setMessage("请选择有效且有可分配额度的资产账户；该账户在其他目标中已占用 "+(100-available).toFixed(2)+"%。");return;}
+   setSaving(true);setMessage("");
+   const {data,error}=await supabase.from("wealth_goal_asset_links").upsert({user_id:userId,goal_id:goal.id,asset_id:asset.asset.id,allocation_pct:pct,updated_at:new Date().toISOString()},{onConflict:"goal_id,asset_id"}).select("*").single();
+   setSaving(false);
+   if(error||!data){setMessage("账户关联保存失败："+(error?.message||"未知错误"));return;}
+   setGoalAssetLinks((old)=>[...old.filter((item)=>!(item.goal_id===goal.id&&item.asset_id===asset.asset.id)),data as GoalAssetLink]);
+   setGoalLinkOpenFor(null);setMessage("已关联 "+asset.asset.name+"，目标积累将按账户当前市值的 "+pct.toFixed(2)+"% 动态计算。");
+  }
+  async function deleteGoalAssetLink(link:GoalAssetLink) {
+   if(!window.confirm("解除该账户与目标的关联？目标当前积累将按剩余关联重新计算。"))return;
+   const {error}=await supabase.from("wealth_goal_asset_links").delete().eq("id",link.id).eq("user_id",userId);
+   if(error){setMessage("解除账户关联失败："+error.message);return;}
+   setGoalAssetLinks((old)=>old.filter((item)=>item.id!==link.id));setMessage("账户关联已解除。");
+  }
+  async function saveGoalPlan(goal:Goal,monthlyOverride?:number) {
   if(!extensionsReady){setMessage("请先执行财富规划数据库升级。");return;}
   const monthly=Math.max(0,num(monthlyOverride??goal.monthly_contribution));
   const priority=Math.max(1,Math.min(3,Math.floor(num(goal.priority)||2)));
@@ -444,8 +496,10 @@ export default function WealthOS() {
   const {error}=await supabase.from("wealth_goals").delete().eq("id",goal.id).eq("user_id",userId);
   if(error){setMessage("删除目标失败："+error.message);return;}
   setGoals((old)=>old.filter((item)=>item.id!==goal.id));
+   setGoalAssetLinks((old)=>old.filter((item)=>item.goal_id!==goal.id));
  }
  async function updateGoalProgress(goal:Goal) {
+  if(goal.funding_mode==="linked_assets"){setMessage("该目标已启用账户联动，积累金额根据关联账户市值自动计算，不能手动覆盖。");return;}
   const raw=window.prompt("输入该目标目前已积累金额（人民币）",String(goal.current_amount));
   if(raw===null)return;
   const value=Number(raw);
@@ -686,6 +740,7 @@ export default function WealthOS() {
     <div className="space-y-5 px-4 py-5 sm:px-7 sm:py-7">
      {!coreReady&&<div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-800">{message||"资产账本不可用。请检查 Supabase 登录状态和核心数据库迁移。"}</div>}
      {coreReady&&!extensionsReady&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><b>规划引擎尚未启用。</b> 请在 Supabase SQL Editor 执行仓库中的 <code>supabase/migrations/202612170001_wealth_os.sql</code>，启用风险画像、目标管理和再平衡方案持久化。当前资产账本仍可使用。</div>}
+      {coreReady&&extensionsReady&&!goalLinksReady&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><b>目标账户联动尚未启用。</b> 手动目标管理仍可使用；如需自动追踪账户资金，请执行 <code>supabase/migrations/202612180002_wealth_goal_asset_links.sql</code>。</div>}
      {message&&coreReady&&<div role="status" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">{message}<button className="ml-3 text-xs font-semibold text-indigo-600" onClick={()=>setMessage("")}>关闭</button></div>}
 
      {view==="overview"&&<div className="space-y-5">
@@ -720,7 +775,7 @@ export default function WealthOS() {
        </div>
       </section>
       <section className={card}><SectionTitle eyebrow="GOALS" title="财务目标进度" description="目标金额、当前积累与期限决定每月需要投入的金额。" action={<button onClick={()=>{setView("planning");setShowGoalForm(true);}} className="text-xs font-semibold text-indigo-600">＋ 新建目标</button>}/>
-       {goals.filter((goal)=>goal.status==="active").length?<div className="grid gap-3 md:grid-cols-2">{goals.filter((goal)=>goal.status==="active").slice(0,4).map((goal)=>{const progress=Math.min(100,goal.current_amount/goal.target_amount*100);return <div key={goal.id} className="rounded-xl border border-slate-100 p-4"><div className="flex justify-between gap-3"><p className="text-sm font-semibold text-slate-800">{goal.name}</p><p className="text-xs tabular-nums text-slate-500">{progress.toFixed(1)}%</p></div><div className="mt-3 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-indigo-500" style={{width:progress+"%"}}/></div><p className="mt-2 text-[11px] text-slate-400">{money(goal.current_amount)} / {money(goal.target_amount)} · 截止 {goal.target_date}</p></div>;})}</div>:<p className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-400">尚未建立财务目标。可以从应急储备、购房、教育或退休开始。</p>}
+       {goals.filter((goal)=>goal.status==="active").length?<div className="grid gap-3 md:grid-cols-2">{goals.filter((goal)=>goal.status==="active").slice(0,4).map((goal)=>{const currentAmount=goalBalanceById.get(goal.id)?.currentAmount??goal.current_amount;const progress=Math.min(100,goal.target_amount>0?currentAmount/goal.target_amount*100:0);return <div key={goal.id} className="rounded-xl border border-slate-100 p-4"><div className="flex justify-between gap-3"><p className="text-sm font-semibold text-slate-800">{goal.name}</p><p className="text-xs tabular-nums text-slate-500">{progress.toFixed(1)}%</p></div><div className="mt-3 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-indigo-500" style={{width:progress+"%"}}/></div><p className="mt-2 text-[11px] text-slate-400">{money(currentAmount)} / {money(goal.target_amount)} · {goal.funding_mode==="linked_assets"?"账户自动追踪":"手动积累"} · 截止 {goal.target_date}</p></div>;})}</div>:<p className="rounded-xl bg-slate-50 p-5 text-center text-xs text-slate-400">尚未建立财务目标。可以从应急储备、购房、教育或退休开始。</p>}
       </section>
      </div>}
 
@@ -760,7 +815,8 @@ export default function WealthOS() {
        <div className="grid gap-3 md:grid-cols-3">{[{label:"保守情景",value:conservativeProjection,rate:Math.max(-0.2,profile.expected_annual_return-0.02)},{label:"基准情景",value:baseProjection,rate:profile.expected_annual_return},{label:"乐观情景",value:optimisticProjection,rate:Math.min(0.3,profile.expected_annual_return+0.02)}].map((scenario)=><div key={scenario.label} className="rounded-2xl border border-slate-200 p-4"><p className="text-xs font-semibold text-slate-500">{scenario.label} · 年化假设 {(scenario.rate*100).toFixed(1)}%</p><p className="mt-3 text-2xl font-semibold tabular-nums text-slate-950">{money(scenario.value.nominal)}</p><p className="mt-1 text-[11px] text-slate-500">折算今日购买力 {money(scenario.value.real)}</p><div className="mt-4 border-t border-slate-100 pt-3 text-[11px] text-slate-500"><p>累计投入 {money(scenario.value.contributed)}</p><p className="mt-1">模型收益 {money(scenario.value.gain)}</p></div></div>)}</div>
        <p className="mt-4 rounded-xl bg-indigo-50 p-3 text-[11px] leading-5 text-indigo-800">模型假设每月月末投入、按月复利、收益率恒定且不计税费。真实投资存在波动、回撤、流动性和本金损失风险；通胀调整仅用于购买力比较。</p>
       </section>
-      <section className={card}><SectionTitle eyebrow="GOAL-BASED PLANNING" title="目标管理" description="把长期目标拆解为期限、已积累金额和每月投入任务。" action={<button onClick={()=>setShowGoalForm((old)=>!old)} className={button+" bg-indigo-600 text-white"}>＋ 新建目标</button>}/>
+      <section className={card}><SectionTitle eyebrow="GOAL-BASED PLANNING" title="目标管理" description="将目标与真实资产账户关联，按账户当前市值及分配比例自动追踪资金；也可保留手动积累方式。" action={<button onClick={()=>setShowGoalForm((old)=>!old)} className={button+" bg-indigo-600 text-white"}>＋ 新建目标</button>}/>
+        {!goalLinksReady&&<p className="mb-4 rounded-xl bg-amber-50 p-3 text-[11px] leading-5 text-amber-900">账户自动追踪需要先执行 <code>202612180002_wealth_goal_asset_links.sql</code>。升级前，原有手动积累和目标分配功能不受影响。</p>}
        {showGoalForm&&<div className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <label className="text-xs text-slate-500">目标名称<input className={input+" mt-1"} value={goalForm.name} onChange={(e)=>setGoalForm((g)=>({...g,name:e.target.value}))} placeholder="例如：应急储备 / 购房首付"/></label>
         <label className="text-xs text-slate-500">目标类别<select className={input+" mt-1"} value={goalForm.category} onChange={(e)=>setGoalForm((g)=>({...g,category:e.target.value}))}><option value="emergency">应急储备</option><option value="housing">购房</option><option value="education">教育</option><option value="retirement">退休</option><option value="travel">旅行</option><option value="general">其他</option></select></label>
@@ -793,16 +849,23 @@ export default function WealthOS() {
         </div>
         {goals.length?<div className="space-y-3">{goals.map((goal)=>{
          const funding=goalFundingById.get(goal.id);
-         const progress=Math.min(100,goal.target_amount>0?goal.current_amount/goal.target_amount*100:0);
+         const goalBalance=goalBalanceById.get(goal.id);const currentAmount=goalBalance?.currentAmount??goal.current_amount;const linkedRows=goalAssetFunding.linkValues.filter((item)=>item.goalId===goal.id);
+         const progress=Math.min(100,goal.target_amount>0?currentAmount/goal.target_amount*100:0);
          const categoryLabels:Record<string,string>={emergency:"应急储备",housing:"购房",education:"教育",retirement:"退休",travel:"旅行",general:"其他目标"};
          return <div key={goal.id} className="rounded-xl border border-slate-200 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
            <div><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold text-slate-900">{goal.name}</p><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-500">{categoryLabels[goal.category]||goal.category}</span>{funding?.completed&&<span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] text-emerald-700">已达成</span>}{funding?.overdue&&<span className="rounded-md bg-amber-50 px-2 py-1 text-[10px] text-amber-700">已到期</span>}</div><p className="mt-1 text-[11px] text-slate-400">{goal.target_date} · {funding?.overdue?"已超过目标日期":("剩余约 "+(funding?.monthsRemaining??0)+" 个月")}</p></div>
-           <div className="flex flex-wrap items-center gap-2"><label className="text-[10px] text-slate-500">优先级<select className="ml-1 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs" value={goal.priority} onChange={(e)=>setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,priority:Number(e.target.value)}:item))}><option value={1}>1 · 高</option><option value={2}>2 · 中</option><option value={3}>3 · 低</option></select></label><button onClick={()=>void updateGoalProgress(goal)} className="text-xs font-semibold text-indigo-600">更新积累</button><button onClick={()=>void deleteGoal(goal)} className="text-xs font-semibold text-rose-600">删除</button></div>
+           <div className="flex flex-wrap items-center gap-2"><label className="text-[10px] text-slate-500">优先级<select className="ml-1 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs" value={goal.priority} onChange={(e)=>setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,priority:Number(e.target.value)}:item))}><option value={1}>1 · 高</option><option value={2}>2 · 中</option><option value={3}>3 · 低</option></select></label><button disabled={goal.funding_mode==="linked_assets"} onClick={()=>void updateGoalProgress(goal)} className="text-xs font-semibold text-indigo-600 disabled:text-slate-300">{goal.funding_mode==="linked_assets"?"账户自动计算":"更新积累"}</button><button onClick={()=>void deleteGoal(goal)} className="text-xs font-semibold text-rose-600">删除</button></div>
           </div>
-          <div className="mt-3 flex justify-between text-xs"><span className="text-slate-500">{money(goal.current_amount)} / {money(goal.target_amount)}</span><b className="tabular-nums text-slate-700">{progress.toFixed(1)}%</b></div>
+          <div className="mt-3 flex justify-between text-xs"><span className="text-slate-500">{money(currentAmount)} / {money(goal.target_amount)}</span><b className="tabular-nums text-slate-700">{progress.toFixed(1)}%</b></div>
           <div className="mt-2 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-indigo-500" style={{width:progress+"%"}}/></div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          <div className="mt-3 rounded-xl border border-slate-100 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold text-slate-700">目标资金来源</p><p className="mt-1 text-[10px] text-slate-400">{goal.funding_mode==="linked_assets"?"按关联账户当前市值动态计算":"按手动录入的专属积累金额计算"}</p></div><div className="flex flex-wrap gap-2"><button disabled={!goalLinksReady||saving} onClick={()=>void setGoalFundingMode(goal,goal.funding_mode==="linked_assets"?"manual":"linked_assets")} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-700 disabled:opacity-40">{goal.funding_mode==="linked_assets"?"切换手动积累":"启用账户联动"}</button><button disabled={!goalLinksReady||saving||!goalEligiblePositions.length} onClick={()=>openGoalAssetLinkForm(goal)} className="rounded-lg bg-indigo-600 px-3 py-2 text-[10px] font-semibold text-white disabled:opacity-40">＋ 关联账户</button></div></div>
+            {goal.funding_mode==="linked_assets"&&<p className="mt-2 text-[10px] leading-5 text-indigo-700">该目标只统计下方关联账户分配给它的市值份额；原手动积累金额保留但不参与进度。关联账户的价格或余额变化会自动反映到目标进度。</p>}
+            {linkedRows.length?<div className="mt-3 space-y-2">{linkedRows.map((link)=>{const source=goalAssetLinks.find((item)=>item.id===link.id);return <div key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><div><p className="text-xs font-medium text-slate-700">{link.assetName}</p><p className="mt-1 text-[10px] text-slate-400">账户市值 {money(link.marketValue)} × {link.allocationPct.toFixed(2)}% = {money(link.allocatedAmount)}</p></div><button disabled={!source||saving} onClick={()=>source&&void deleteGoalAssetLink(source)} className="text-[10px] font-semibold text-rose-600">解除关联</button></div>;})}</div>:<p className="mt-3 text-[10px] text-slate-400">尚未关联资产账户。现金、存款和有有效估值的投资账户均可按比例分配。</p>}
+            {goalLinkOpenFor===goal.id&&<div className="mt-3 grid gap-2 rounded-lg border border-indigo-100 bg-indigo-50/40 p-3 sm:grid-cols-[1.4fr_.8fr_auto]"><label className="text-[10px] text-slate-500">选择资产账户<select className={input+" mt-1 py-2"} value={goalLinkDraft.asset_id} onChange={(e)=>{const id=e.target.value;const existing=goalAssetLinks.find((item)=>item.goal_id===goal.id&&item.asset_id===id);setGoalLinkDraft({asset_id:id,allocation_pct:String(existing?.allocation_pct??goalAssetAvailablePct(id,goal.id))});}}><option value="">选择账户</option>{goalEligiblePositions.map((position)=>{const own=goalAssetLinks.find((item)=>item.goal_id===goal.id&&item.asset_id===position.asset.id);const available=goalAssetAvailablePct(position.asset.id,goal.id);return <option key={position.asset.id} value={position.asset.id} disabled={available<=0&&!own}>{position.asset.name} · {money(position.marketValue)} · 可分配 {available.toFixed(1)}%</option>;})}</select></label><label className="text-[10px] text-slate-500">分配比例（%）<input className={input+" mt-1 py-2"} type="number" min="0.01" max={goalAssetAvailablePct(goalLinkDraft.asset_id,goal.id)} step="0.01" value={goalLinkDraft.allocation_pct} onChange={(e)=>setGoalLinkDraft((old)=>({...old,allocation_pct:e.target.value}))}/></label><div className="flex items-end gap-2"><button disabled={saving||!goalLinkDraft.asset_id} onClick={()=>void saveGoalAssetLink(goal)} className="rounded-lg bg-indigo-600 px-3 py-2.5 text-[10px] font-semibold text-white disabled:opacity-40">保存关联</button><button onClick={()=>setGoalLinkOpenFor(null)} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[10px] text-slate-600">取消</button></div><p className="sm:col-span-3 text-[10px] text-slate-400">同一资产账户可以分配给多个目标，但所有目标分配比例合计不得超过 100%。</p></div>}
+           </div>
+           <div className="mt-3 grid gap-2 sm:grid-cols-3">
            <div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-400">目标所需月投入</p><p className="mt-1 text-base font-semibold text-slate-900">{money(funding?.requiredMonthly??0)}</p></div>
            <div className="rounded-lg bg-indigo-50 p-3"><p className="text-[10px] text-indigo-500">系统建议分配</p><p className="mt-1 text-base font-semibold text-indigo-900">{money(funding?.recommendedMonthly??0)}</p></div>
            <label className="rounded-lg bg-slate-50 p-3"><span className="text-[10px] text-slate-400">当前计划月投入</span><input className={input+" mt-1 py-2"} type="number" min="0" step="0.01" value={goal.monthly_contribution} onChange={(e)=>setGoals((old)=>old.map((item)=>item.id===goal.id?{...item,monthly_contribution:Math.max(0,num(e.target.value))}:item))}/></label>
