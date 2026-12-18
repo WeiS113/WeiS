@@ -9,7 +9,7 @@ create table if not exists public.wealth_goal_contributions (
  user_id uuid not null references auth.users(id) on delete cascade,
  goal_id uuid not null references public.wealth_goals(id) on delete cascade,
  flow_type text not null check (flow_type in ('contribution','withdrawal')),
- contribution_date date not null check (contribution_date <= current_date),
+ contribution_date date not null,
  amount_cny numeric(20,2) not null check (amount_cny > 0),
  asset_id uuid references public.wealth_assets(id) on delete set null,
  transaction_id uuid references public.wealth_transactions(id) on delete restrict,
@@ -37,7 +37,7 @@ declare
 begin
  select user_id into goal_owner from public.wealth_goals where id=new.goal_id;
  if goal_owner is null or goal_owner<>new.user_id then raise exception 'Goal and contribution must belong to the same user'; end if;
- if new.contribution_date>current_date then raise exception 'Contribution date cannot be in the future'; end if;
+ if new.contribution_date>(now() at time zone 'Asia/Shanghai')::date then raise exception 'Contribution date cannot be in the future'; end if;
  if new.amount_cny<=0 then raise exception 'Contribution amount must be greater than zero'; end if;
  if new.transaction_id is not null then
   select user_id,asset_id,transaction_type,trade_date,amount,fx_rate into tx_owner,tx_asset,tx_type,tx_date,tx_amount,tx_fx
