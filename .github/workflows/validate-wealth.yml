@@ -28,6 +28,10 @@ on:
       - "lib/wealth-goals.test.mjs"
       - "lib/wealth-goal-assets.ts"
       - "lib/wealth-goal-assets.test.mjs"
+      - "lib/wealth-goal-contributions.ts"
+      - "lib/wealth-goal-contributions.test.mjs"
+      - "lib/wealth-goal-contributions.ts"
+      - "lib/wealth-goal-contributions.test.mjs"
       - "lib/wealth-cashflow.ts"
       - "lib/wealth-cashflow.test.mjs"
       - "supabase/migrations/**"
@@ -80,7 +84,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test wealth calculations
-        run: npm run test:wealth && npm run test:wealth-os && npm run test:wealth-risk && npm run test:wealth-goals && npm run test:wealth-cashflow && npm run test:wealth-goal-assets
+        run: npm run test:wealth && npm run test:wealth-os && npm run test:wealth-risk && npm run test:wealth-goals && npm run test:wealth-cashflow && npm run test:wealth-goal-assets && npm run test:wealth-goal-contributions
       - name: Build Next.js
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
