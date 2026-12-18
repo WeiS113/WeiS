@@ -11,7 +11,8 @@
     "test:wealth-os": "node --experimental-strip-types --test lib/wealth-os.test.mjs",
     "test:wealth-risk": "node --experimental-strip-types --test lib/wealth-risk.test.mjs",
     "test:wealth-goals": "node --experimental-strip-types --test lib/wealth-goals.test.mjs",
-    "test:wealth-cashflow": "node --experimental-strip-types --test lib/wealth-cashflow.test.mjs"
+    "test:wealth-cashflow": "node --experimental-strip-types --test lib/wealth-cashflow.test.mjs",
+    "test:wealth-goal-assets": "node --experimental-strip-types --test lib/wealth-goal-assets.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
