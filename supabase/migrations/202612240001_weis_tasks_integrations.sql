@@ -100,3 +100,5 @@ revoke all on public.task_external_links from anon, authenticated;
 revoke all on public.task_sync_cursors from anon, authenticated;
 revoke all on public.task_device_pairings from anon, authenticated;
 revoke all on public.task_devices from anon, authenticated;
+
+grant all on public.task_integrations, public.task_external_links, public.task_sync_cursors, public.task_device_pairings, public.task_devices to service_role;
