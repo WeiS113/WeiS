@@ -249,18 +249,21 @@ export async function syncMicrosoftTasks(userId: string) {
         const desiredName = String(task.project || "WeiS").trim() || "WeiS";
         let targetList = listByName.get(desiredName.toLocaleLowerCase());
         if (!targetList) {
-          targetList = await graph(accessToken, GRAPH + "/me/todo/lists", "POST", { displayName: desiredName.slice(0, 64) });
-          lists.push(targetList);
-          listById.set(targetList.id, targetList);
-          listByName.set(String(targetList.displayName).toLocaleLowerCase(), targetList);
+          const createdList = await graph(accessToken, GRAPH + "/me/todo/lists", "POST", { displayName: desiredName.slice(0, 64) }) as AnyRow;
+          if (!createdList?.id) throw new Error("无法创建 Microsoft To Do 任务列表：" + desiredName);
+          targetList = createdList;
+          lists.push(createdList);
+          listById.set(createdList.id, createdList);
+          listByName.set(String(createdList.displayName).toLocaleLowerCase(), createdList);
         }
-        if (!targetList || !targetList.id) throw new Error("无法创建或定位 Microsoft To Do 任务列表：" + desiredName);
-        const created = await graph(accessToken, GRAPH + "/me/todo/lists/" + encodeURIComponent(targetList.id) + "/tasks", "POST", toRemote(task));
+        const resolvedList = targetList as AnyRow;
+        if (!resolvedList.id) throw new Error("无法定位 Microsoft To Do 任务列表：" + desiredName);
+        const created = await graph(accessToken, GRAPH + "/me/todo/lists/" + encodeURIComponent(resolvedList.id) + "/tasks", "POST", toRemote(task));
         const { error: linkError } = await admin.from("task_external_links").insert({
           user_id: userId,
           provider: "microsoft",
           local_task_id: task.id,
-          external_list_id: targetList.id,
+          external_list_id: resolvedList.id,
           external_task_id: created.id,
           last_synced_local_updated_at: task.updated_at,
           last_synced_remote_updated_at: created.lastModifiedDateTime || new Date().toISOString()
