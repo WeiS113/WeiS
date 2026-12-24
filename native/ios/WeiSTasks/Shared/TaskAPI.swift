@@ -29,8 +29,19 @@ enum TaskAPI {
 
     static func fetchTasks() async throws -> [WeiSTask] {
         guard let token = DeviceTokenStore.read() else { throw NSError(domain: "WeiSTasks", code: 401, userInfo: [NSLocalizedDescriptionKey: "请先连接 WeiS 账号。"]) }
-        let data = try await request(path: "/api/tasks/device/tasks", token: token)
-        return try JSONDecoder().decode(TaskListResponse.self, from: data).tasks
+        var allTasks: [WeiSTask] = []
+        var offset = 0
+        while true {
+            let data = try await request(path: "/api/tasks/device/tasks?offset=\(offset)", token: token)
+            let page = try JSONDecoder().decode(TaskListResponse.self, from: data)
+            allTasks.append(contentsOf: page.tasks)
+            guard let next = page.nextOffset else { break }
+            guard next > offset, next <= 1_000_000 else {
+                throw NSError(domain: "WeiSTasksAPI", code: 500, userInfo: [NSLocalizedDescriptionKey: "任务分页响应无效。"])
+            }
+            offset = next
+        }
+        return allTasks
     }
 
     static func createTask(title: String, dueDate: String?, dueTime: String?, completed: Bool, priority: String, notes: String?) async throws -> WeiSTask {
