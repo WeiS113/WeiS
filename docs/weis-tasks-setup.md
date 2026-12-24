@@ -58,6 +58,24 @@ The in-app sync button remains available for immediate manual synchronization.
 
 The app registers an iOS background app-refresh task with a 30-minute earliest interval; iOS decides whether and when it actually runs, so background execution is best-effort rather than guaranteed. Opening the companion app and running Sync updates the Reminders list and reloads the home-screen widget. Interactive widget completion updates the WeiS task immediately.
 
+
+## 5. Build and sign the iPhone IPA
+
+The repository includes a manual GitHub Actions workflow at Actions → Build and Sign WeiS Tasks for iPhone. It can archive and export an App Store Connect-signed IPA once Apple credentials are configured.
+
+1. In the Apple Developer account, register the App Group identifier `group.com.weis.tasks` and enable App Groups and Keychain Sharing for both bundle IDs: `com.weis.tasks` and `com.weis.tasks.widget`.
+2. Create an App Store Connect API key with permission to manage signing resources, and download its `.p8` private key. Keep it private.
+3. In GitHub repository Settings → Secrets and variables → Actions → New repository secret, add:
+   - `APPLE_TEAM_ID`: Apple Developer Team ID.
+   - `ASC_KEY_ID`: App Store Connect API Key ID.
+   - `ASC_ISSUER_ID`: App Store Connect Issuer ID.
+   - `ASC_PRIVATE_KEY_BASE64`: base64-encoded contents of the `.p8` key.
+   - `WEIS_API_BASE_URL`: production HTTPS origin, without a trailing slash.
+4. Open Actions → Build and Sign WeiS Tasks for iPhone → Run workflow. When successful, download the `WeiSTasks-iPhone-IPA` artifact.
+5. The workflow uses App Store Connect distribution signing. Upload the IPA to App Store Connect and install it through TestFlight; this is not a direct ad-hoc IPA.
+
+The normal CI workflow builds an unsigned iOS Simulator target only. It does not produce an iPhone-installable IPA. Actual signing and TestFlight distribution require the Apple credentials and registered capabilities above.
+
 ## 6. Windows desktop and Windows 11 widgets
 
 - Native floating window: build native/windows/WeiSTasks.Desktop/WeiSTasks.Desktop.csproj with Visual Studio 2022 and .NET 8. Configure weis-settings.json, then pair using a one-time code from WeiS. The WPF window is topmost and refreshes every 30 seconds.
