@@ -10,6 +10,10 @@ function cleanText(value: unknown, max = 500) {
 export async function GET(request: Request) {
   try {
     const { userId, admin } = await authenticatedDevice(request);
+    const url = new URL(request.url);
+    const requestedOffset = Number(url.searchParams.get("offset") || 0);
+    const offset = Number.isInteger(requestedOffset) ? Math.max(0, Math.min(requestedOffset, 1000000)) : 0;
+    const pageSize = 250;
     const { data, error } = await admin
       .from("tasks")
       .select("id,title,completed,due_date,due_time,priority,project,tags,notes,reminder_at,created_at,updated_at")
@@ -17,9 +21,14 @@ export async function GET(request: Request) {
       .order("due_date", { ascending: true, nullsFirst: false })
       .order("due_time", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false })
-      .limit(250);
+      .range(offset, offset + pageSize - 1);
     if (error) throw error;
-    return NextResponse.json({ tasks: data ?? [], serverTime: new Date().toISOString() });
+    const rows = data ?? [];
+    return NextResponse.json({
+      tasks: rows,
+      nextOffset: rows.length === pageSize ? offset + pageSize : null,
+      serverTime: new Date().toISOString()
+    });
   } catch (error) {
     return jsonError(error);
   }
