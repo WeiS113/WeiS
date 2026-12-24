@@ -1,5 +1,6 @@
 import Foundation
 import EventKit
+import CryptoKit
 
 @MainActor
 final class ReminderSync {
