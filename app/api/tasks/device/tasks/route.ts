@@ -18,9 +18,7 @@ export async function GET(request: Request) {
       .from("tasks")
       .select("id,title,completed,due_date,due_time,priority,project,tags,notes,reminder_at,created_at,updated_at")
       .eq("user_id", userId)
-      .order("due_date", { ascending: true, nullsFirst: false })
-      .order("due_time", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (error) throw error;
     const rows = data ?? [];
