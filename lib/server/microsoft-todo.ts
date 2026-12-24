@@ -254,6 +254,7 @@ export async function syncMicrosoftTasks(userId: string) {
           listById.set(targetList.id, targetList);
           listByName.set(String(targetList.displayName).toLocaleLowerCase(), targetList);
         }
+        if (!targetList || !targetList.id) throw new Error("无法创建或定位 Microsoft To Do 任务列表：" + desiredName);
         const created = await graph(accessToken, GRAPH + "/me/todo/lists/" + encodeURIComponent(targetList.id) + "/tasks", "POST", toRemote(task));
         const { error: linkError } = await admin.from("task_external_links").insert({
           user_id: userId,
