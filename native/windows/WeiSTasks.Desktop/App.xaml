@@ -1,0 +1,9 @@
+<Application x:Class="WeiSTasks.Desktop.App"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ StartupUri="MainWindow.xaml">
+ <Application.Resources>
+  <SolidColorBrush x:Key="AccentBrush" Color="#C45B68"/>
+  <SolidColorBrush x:Key="PanelBrush" Color="#191E28"/>
+ </Application.Resources>
+</Application>
