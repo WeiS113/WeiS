@@ -1,12 +1,15 @@
 {
-  "crons": [
-    {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "wealth-daily": {
+      "schedule": "30 1 * * *",
       "path": "/api/cron/wealth",
-      "schedule": "30 1 * * *"
+      "requestMethod": "GET"
     },
-    {
+    "weis-tasks-microsoft-sync": {
+      "schedule": "*/15 * * * *",
       "path": "/api/cron/tasks-sync",
-      "schedule": "*/15 * * * *"
+      "requestMethod": "GET"
     }
-  ]
+  }
 }
