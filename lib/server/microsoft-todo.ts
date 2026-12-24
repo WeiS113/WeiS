@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { adminClient, decryptSecret, encryptSecret } from "./tasks-security";
 
 type AnyRow = Record<string, any>;
@@ -131,7 +132,33 @@ async function getFreshToken(userId: string, admin: ReturnType<typeof adminClien
 
 export async function syncMicrosoftTasks(userId: string) {
   const admin = adminClient();
+  let lockToken: string | null = null;
+  let integrationId: string | null = null;
+  let lockAcquired = false;
   try {
+  try {
+    const { data: integrationMeta, error: metaError } = await admin.from("task_integrations")
+      .select("id").eq("user_id", userId).eq("provider", "microsoft").maybeSingle();
+    if (metaError) throw metaError;
+    if (!integrationMeta) throw new Error("Microsoft To Do 尚未连接。");
+    integrationId = integrationMeta.id;
+    lockToken = randomUUID();
+    const lockUntil = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+    const now = new Date().toISOString();
+    const { data: nullLock, error: nullLockError } = await admin.from("task_integrations")
+      .update({ sync_lock_token: lockToken, sync_lock_until: lockUntil })
+      .eq("id", integrationId).is("sync_lock_until", null).select("id").maybeSingle();
+    if (nullLockError) throw nullLockError;
+    let acquired = Boolean(nullLock);
+    if (!acquired) {
+      const { data: expiredLock, error: expiredLockError } = await admin.from("task_integrations")
+        .update({ sync_lock_token: lockToken, sync_lock_until: lockUntil })
+        .eq("id", integrationId).lt("sync_lock_until", now).select("id").maybeSingle();
+      if (expiredLockError) throw expiredLockError;
+      acquired = Boolean(expiredLock);
+    }
+    if (!acquired) throw new Error("Microsoft To Do 正在同步，请稍后再试。");
+    lockAcquired = true;
     const { accessToken, integration } = await getFreshToken(userId, admin);
     const listsResult = await graphPages(accessToken, GRAPH + "/me/todo/lists?$top=100");
     const lists = listsResult.items;
@@ -315,5 +342,10 @@ export async function syncMicrosoftTasks(userId: string) {
     const message = error instanceof Error ? error.message : "Unknown sync error";
     await admin.from("task_integrations").update({ last_error: message }).eq("user_id", userId).eq("provider", "microsoft");
     throw error;
+  } finally {
+    if (lockAcquired && lockToken && integrationId) {
+      await admin.from("task_integrations").update({ sync_lock_token: null, sync_lock_until: null })
+        .eq("id", integrationId).eq("sync_lock_token", lockToken);
+    }
   }
 }
