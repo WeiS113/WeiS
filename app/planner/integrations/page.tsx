@@ -5,9 +5,11 @@ import Sidebar from "../../../components/Sidebar";
 import { supabase } from "../../../lib/supabase";
 
 type MicrosoftStatus = { connected: boolean; accountEmail: string | null; connectedAt: string | null; lastSyncAt: string | null; lastError: string | null };
+type PairedDevice = { id: string; name: string; created_at: string; last_seen_at: string | null };
 
 export default function TaskIntegrationsPage() {
   const [status, setStatus] = useState<MicrosoftStatus>({ connected: false, accountEmail: null, connectedAt: null, lastSyncAt: null, lastError: null });
+  const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [pairCode, setPairCode] = useState("");
@@ -32,12 +34,25 @@ export default function TaskIntegrationsPage() {
     finally { setLoading(false); }
   }, [authHeaders]);
 
+  const loadDevices = useCallback(async () => {
+    try {
+      const headers = await authHeaders();
+      const response = await fetch("/api/tasks/devices", { headers, cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "读取设备列表失败。");
+      setDevices(result.devices ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "读取设备列表失败。");
+    }
+  }, [authHeaders]);
+
   useEffect(() => {
     void loadStatus();
+    void loadDevices();
     const params = new URLSearchParams(window.location.search);
     if (params.get("microsoft") === "connected") setMessage("Microsoft To Do 已连接。");
     if (params.get("microsoft") === "error") setError(params.get("message") || "Microsoft 连接失败。");
-  }, [loadStatus]);
+  }, [loadStatus, loadDevices]);
 
   async function connectMicrosoft() {
     setBusy("connect"); setError(""); setMessage("");
@@ -97,6 +112,22 @@ export default function TaskIntegrationsPage() {
     setMessage("配对码已复制。");
   }
 
+  async function revokeDevice(device: PairedDevice) {
+    if (!window.confirm("确定撤销设备「" + device.name + "」吗？该设备将立即失去访问 WeiS Tasks 的权限。")) return;
+    setBusy("revoke:" + device.id); setError(""); setMessage("");
+    try {
+      const headers = await authHeaders();
+      const response = await fetch("/api/tasks/devices", {
+        method: "DELETE", headers, body: JSON.stringify({ id: device.id })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "撤销设备失败。");
+      setMessage("设备已撤销。");
+      await loadDevices();
+    } catch (e) { setError(e instanceof Error ? e.message : "撤销设备失败。"); }
+    finally { setBusy(""); }
+  }
+
   return (
     <main className="min-h-screen bg-[#f7f7f9] text-slate-900">
       <div className="flex min-h-screen">
@@ -130,6 +161,19 @@ export default function TaskIntegrationsPage() {
               </article>
             </div>
             {pairCode && <div className="mt-5 rounded-3xl border border-blue-200 bg-blue-50 p-6"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold text-blue-950">一次性设备配对码</p><p className="mt-1 text-xs text-blue-800">仅能使用一次，10 分钟后过期。不要分享给他人。</p></div><button onClick={copyPairCode} className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm text-blue-800">复制配对码</button></div><p className="mt-4 font-mono text-4xl font-semibold tracking-[0.22em] text-blue-950">{pairCode}</p><p className="mt-2 text-xs text-blue-800">有效期至 {new Date(pairExpiry).toLocaleTimeString()}</p></div>}
+            <section className="mt-6 rounded-3xl border border-slate-200 bg-white p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-lg font-semibold">已连接设备</h2><p className="mt-1 text-sm text-slate-500">查看已授权的 iPhone 和 Windows 设备；丢失设备时可在这里立即撤销访问权限。</p></div>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">{devices.length} 台设备</span>
+              </div>
+              {devices.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">暂时没有已配对设备。生成配对码后，在 iPhone 或 Windows 伴侣程序中连接即可。</p> :
+                <div className="mt-4 divide-y divide-slate-100">
+                  {devices.map((device) => <div key={device.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div><p className="text-sm font-medium text-slate-800">{device.name}</p><p className="mt-1 text-xs text-slate-500">添加于 {new Date(device.created_at).toLocaleString()} · 最近活动 {device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : "尚无记录"}</p></div>
+                    <button disabled={!!busy} onClick={() => revokeDevice(device)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">{busy === "revoke:" + device.id ? "撤销中…" : "撤销设备"}</button>
+                  </div>)}
+                </div>}
+            </section>
             <section className="mt-6 rounded-3xl border border-slate-200 bg-white p-6"><h2 className="text-lg font-semibold">首次部署需要配置的服务端环境变量</h2><p className="mt-1 text-sm text-slate-500">密钥只保存在服务器环境变量中，不要放进 NEXT_PUBLIC_ 变量或提交到 GitHub。</p><div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">{["SUPABASE_SERVICE_ROLE_KEY","WEIS_TOKEN_ENCRYPTION_KEY","WEIS_OAUTH_STATE_SECRET","MICROSOFT_CLIENT_ID","MICROSOFT_CLIENT_SECRET","MICROSOFT_TENANT_ID","MICROSOFT_REDIRECT_URI"].map((name) => <code key={name} className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700">{name}</code>)}</div><p className="mt-4 text-xs leading-6 text-slate-500">还需要在 Supabase SQL Editor 执行仓库中的 supabase/migrations/202612240001_weis_tasks_integrations.sql 和 supabase/migrations/202612240002_weis_tasks_pairing_rate_limit.sql，并在 Microsoft Entra 应用注册中添加 Web Redirect URI：你的站点域名/api/integrations/microsoft/callback；API 权限选择委托权限 Tasks.ReadWrite、User.Read。</p></section>
           </div>
         </section>
