@@ -35,11 +35,12 @@ enum TaskAPI {
 
     static func createTask(title: String, dueDate: String?, dueTime: String?, completed: Bool, priority: String, notes: String?) async throws -> WeiSTask {
         guard let token = DeviceTokenStore.read() else { throw NSError(domain: "WeiSTasks", code: 401) }
-        let body: [String: Any] = [
-            "title": title, "completed": completed, "due_date": dueDate as Any? ?? NSNull(),
-            "due_time": dueTime as Any? ?? NSNull(), "priority": priority,
+        var body: [String: Any] = [
+            "title": title, "completed": completed, "priority": priority,
             "project": "Apple 提醒事项", "notes": notes ?? ""
         ]
+        body["due_date"] = dueDate.map { $0 as Any } ?? NSNull()
+        body["due_time"] = dueTime.map { $0 as Any } ?? NSNull()
         let data = try await request(path: "/api/tasks/device/tasks", method: "POST", body: body, token: token)
         return try JSONDecoder().decode(TaskObjectResponse.self, from: data).task
     }
