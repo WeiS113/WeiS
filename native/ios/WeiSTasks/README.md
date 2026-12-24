@@ -31,4 +31,4 @@ iOS controls when WidgetKit timelines refresh. The widget fetches fresh data whe
 
 ## Server requirements
 
-The deployed WeiS server must have migration 202612240001_weis_tasks_integrations.sql applied and SUPABASE_SERVICE_ROLE_KEY configured. The device endpoints are /api/tasks/device/redeem and /api/tasks/device/tasks.
+The deployed WeiS server must have migrations 202612240001_weis_tasks_integrations.sql and 202612240002_weis_tasks_pairing_rate_limit.sql applied and SUPABASE_SERVICE_ROLE_KEY configured. The device endpoints are /api/tasks/device/redeem and /api/tasks/device/tasks.
