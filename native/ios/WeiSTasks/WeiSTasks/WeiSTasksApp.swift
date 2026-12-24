@@ -1,5 +1,9 @@
 import SwiftUI
+
 @main
 struct WeiSTasksApp: App {
-    var body: some Scene { WindowGroup { ContentView() } }
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    var body: some Scene {
+        WindowGroup { ContentView() }
+    }
 }
