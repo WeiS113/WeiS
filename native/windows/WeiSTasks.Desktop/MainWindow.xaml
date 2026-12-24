@@ -9,13 +9,14 @@
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <Grid Grid.Row="0" Margin="18,15,14,12" MouseLeftButtonDown="Header_Drag">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel>
      <TextBlock Text="WEIS / PLANNER" FontSize="10" FontWeight="Bold" Foreground="#8792A5" />
      <TextBlock Text="今日待办" FontSize="22" FontWeight="SemiBold" Foreground="White" Margin="0,4,0,0"/>
     </StackPanel>
     <Button Grid.Column="1" Content="↻" Click="Refresh_Click" Width="30" Height="30" Margin="0,0,7,0" Background="#293140" Foreground="White" BorderThickness="0" />
-    <Button Grid.Column="2" Content="×" Click="Close_Click" Width="30" Height="30" Background="#293140" Foreground="White" BorderThickness="0" />
+    <Button Grid.Column="2" Content="⇥" Click="Disconnect_Click" Width="30" Height="30" Margin="0,0,7,0" Background="#293140" Foreground="White" BorderThickness="0" ToolTip="撤销此设备连接"/>
+    <Button Grid.Column="3" Content="×" Click="Close_Click" Width="30" Height="30" Background="#293140" Foreground="White" BorderThickness="0" />
    </Grid>
    <Border Grid.Row="1" Margin="16,0,16,12" Background="#222A37" CornerRadius="13" Padding="12">
     <Grid>
