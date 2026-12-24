@@ -19,7 +19,7 @@
     "ms_ac_template": "/widgets/tasks-template.json",
     "data": "/api/tasks/widget-data",
     "type": "application/json",
-    "screenshots": [{ "src": "/widgets/tasks-preview.svg", "sizes": "600x400", "label": "WeiS 今日待办小组件" }],
+    "screenshots": [{ "src": "/widgets/tasks-preview.svg", "sizes": "600x400", "platform": "Windows", "label": "WeiS 今日待办小组件" }],
     "icons": [{ "src": "/weis-tasks.svg", "sizes": "any", "type": "image/svg+xml" }],
     "auth": true,
     "update": 900,
