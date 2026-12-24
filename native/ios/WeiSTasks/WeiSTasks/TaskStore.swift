@@ -42,12 +42,21 @@ final class TaskStore: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
-    func disconnect() {
-        DeviceTokenStore.delete()
-        UserDefaults(suiteName: "group.com.weis.tasks")?.removeObject(forKey: "cachedTasks")
-        isPaired = false; tasks = []
-        message = "此设备已断开。WeiS 云端任务和 Apple 提醒事项不会被删除。"
-        WidgetCenter.shared.reloadAllTimelines()
+    func disconnect() async {
+        isBusy = true
+        error = ""
+        defer { isBusy = false }
+        do {
+            try await TaskAPI.revokeDevice()
+            DeviceTokenStore.delete()
+            UserDefaults(suiteName: "group.com.weis.tasks")?.removeObject(forKey: "cachedTasks")
+            isPaired = false
+            tasks = []
+            message = "此设备已从 WeiS 撤销。云端任务和 Apple 提醒事项不会被删除。"
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            self.error = "撤销设备失败，请检查网络后重试：" + error.localizedDescription
+        }
     }
 
     private func cacheForWidget(_ tasks: [WeiSTask]) {
