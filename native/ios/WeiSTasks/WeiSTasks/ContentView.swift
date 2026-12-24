@@ -23,7 +23,7 @@ struct ContentView: View {
                     HStack {
                         Label("已连接 WeiS 账号", systemImage: "checkmark.icloud.fill").foregroundStyle(.green)
                         Spacer()
-                        Button("断开", role: .destructive) { store.disconnect() }.font(.caption)
+                        Button("断开", role: .destructive) { Task { await store.disconnect() } }.font(.caption)
                     }
                     Button { Task { await store.sync() } } label: {
                         Label(store.isBusy ? "同步中…" : "立即同步提醒事项", systemImage: "arrow.triangle.2.circlepath").frame(maxWidth: .infinity)
