@@ -164,7 +164,7 @@ export default function TaskIntegrationsPage() {
             <section className="mt-6 rounded-3xl border border-slate-200 bg-white p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h2 className="text-lg font-semibold">已连接设备</h2><p className="mt-1 text-sm text-slate-500">查看已授权的 iPhone 和 Windows 设备；丢失设备时可在这里立即撤销访问权限。</p></div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">{devices.length} 台设备</span>
+                <div className="flex items-center gap-2"><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">{devices.length} 台设备</span><button onClick={loadDevices} disabled={!!busy} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 disabled:opacity-50">刷新</button></div>
               </div>
               {devices.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">暂时没有已配对设备。生成配对码后，在 iPhone 或 Windows 伴侣程序中连接即可。</p> :
                 <div className="mt-4 divide-y divide-slate-100">
