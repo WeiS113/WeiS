@@ -1,6 +1,6 @@
 # WeiS Tasks — Windows desktop companion
 
-A small native WPF window for Windows 10/11. It stays on top of other windows, can be dragged around the desktop, refreshes tasks every 30 seconds, and can add or complete tasks.
+A small native WPF window for Windows 10/11. It stays on top of other windows, can be dragged around the desktop, refreshes tasks every 30 seconds, and can add tasks with a due date and priority, complete tasks, and revoke the paired device.
 
 ## Build
 
@@ -16,5 +16,5 @@ The device token is protected with Windows DPAPI for the current Windows user an
 
 - The floating window is a real WPF desktop window with Topmost enabled.
 - The companion uses the paired-device API. It does not need the WeiS browser tab to remain open.
-- To disconnect this Windows device, remove its DPAPI token file from %LOCALAPPDATA%\WeiS or add device revocation to the WeiS device management page.
+- Use the ⇥ button in the window header to revoke this device on the server and remove its locally protected token.
 - The Windows Widgets Board uses the separate PWA widget definition in the web manifest. The floating window and Widgets Board are distinct Windows experiences.
