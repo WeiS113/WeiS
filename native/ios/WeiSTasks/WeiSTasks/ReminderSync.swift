@@ -102,7 +102,10 @@ final class ReminderSync {
         reminder.isCompleted = task.completed
         reminder.priority = task.priority == "high" ? 1 : task.priority == "low" ? 9 : 5
         if let dateText = task.due_date, let date = dateFrom(dateText, time: task.due_time) {
-            reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            let fields: Set<Calendar.Component> = task.due_time == nil
+                ? [.year, .month, .day]
+                : [.year, .month, .day, .hour, .minute]
+            reminder.dueDateComponents = Calendar.current.dateComponents(fields, from: date)
         } else { reminder.dueDateComponents = nil }
         reminder.notes = appendMarkers(task.notes, id: task.id, hash: fingerprint(task))
     }
