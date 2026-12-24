@@ -162,6 +162,17 @@ export async function syncMicrosoftTasks(userId: string) {
     const listsResult = await graphPages(accessToken, GRAPH + "/me/todo/lists?$top=100");
     const lists = listsResult.items;
     const listById = new Map<string, AnyRow>(lists.map((item) => [item.id, item]));
+    const activeListIds = new Set<string>(lists.map((item) => String(item.id)));
+    // If a Microsoft list was deleted, keep its WeiS tasks and recreate the mapping/list below.
+    const { data: staleListLinks, error: staleListError } = await admin.from("task_external_links")
+      .select("id,external_list_id").eq("user_id", userId).eq("provider", "microsoft");
+    if (staleListError) throw staleListError;
+    for (const staleLink of staleListLinks ?? []) {
+      if (!activeListIds.has(String(staleLink.external_list_id))) {
+        const { error: unlinkError } = await admin.from("task_external_links").delete().eq("id", staleLink.id);
+        if (unlinkError) throw unlinkError;
+      }
+    }
     const { data: cursors, error: cursorError } = await admin
       .from("task_sync_cursors")
       .select("*")
