@@ -19,7 +19,10 @@ async function graph(token: string, url: string, method = "GET", body?: unknown)
   const payload = text ? JSON.parse(text) : null;
   if (!response.ok) {
     const message = payload?.error?.message || ("Microsoft Graph request failed (" + response.status + ").");
-    throw new Error(message);
+    const apiError = new Error(message) as Error & { status?: number; code?: string };
+    apiError.status = response.status;
+    apiError.code = payload?.error?.code;
+    throw apiError;
   }
   return payload;
 }
@@ -148,8 +151,20 @@ export async function syncMicrosoftTasks(userId: string) {
 
     for (const list of lists) {
       const existingCursor = cursorByList.get(list.id);
-      const startUrl = existingCursor?.delta_link || (GRAPH + "/me/todo/lists/" + encodeURIComponent(list.id) + "/tasks/delta");
-      const changes = await graphPages(accessToken, startUrl);
+      const initialDeltaUrl = GRAPH + "/me/todo/lists/" + encodeURIComponent(list.id) + "/tasks/delta";
+      const startUrl = existingCursor?.delta_link || initialDeltaUrl;
+      let changes: { items: AnyRow[]; deltaLink: string | null };
+      try {
+        changes = await graphPages(accessToken, startUrl);
+      } catch (deltaError) {
+        const graphError = deltaError as Error & { status?: number; code?: string };
+        if (existingCursor && (graphError.status === 410 || graphError.code === "syncStateNotFound")) {
+          await admin.from("task_sync_cursors").delete().eq("id", existingCursor.id);
+          changes = await graphPages(accessToken, initialDeltaUrl);
+        } else {
+          throw deltaError;
+        }
+      }
 
       for (const remote of changes.items) {
         const { data: mapping, error: mappingError } = await admin
