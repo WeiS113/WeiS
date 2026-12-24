@@ -4,7 +4,7 @@ WeiS Tasks adds Microsoft To Do synchronization, Apple Reminders support through
 
 ## 1. Apply the database migration
 
-Run the file supabase/migrations/202612240001_weis_tasks_integrations.sql in the Supabase SQL Editor. The migration is additive: it adds task sync metadata and integration/device tables without deleting existing Planner tasks.
+Run both files in the Supabase SQL Editor, in order: supabase/migrations/202612240001_weis_tasks_integrations.sql, then supabase/migrations/202612240002_weis_tasks_pairing_rate_limit.sql. The migration is additive: it adds task sync metadata and integration/device tables without deleting existing Planner tasks.
 
 ## 2. Configure server environment variables
 
