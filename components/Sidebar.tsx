@@ -16,7 +16,7 @@ import { supabase } from "../lib/supabase";
 type NavItem = {
   name: string;
   href: string;
-  icon: "today" | "calendar" | "tasks" | "projects" | "settings";
+  icon: "today" | "calendar" | "tasks" | "projects" | "sync" | "settings";
 };
 
 
@@ -25,6 +25,7 @@ const defaultNavItems: NavItem[] = [
   { name: "日历", href: "/planner/calendar", icon: "calendar" },
   { name: "待办", href: "/planner/tasks", icon: "tasks" },
   { name: "项目", href: "/planner/projects", icon: "projects" },
+  { name: "同步", href: "/planner/integrations", icon: "sync" },
   { name: "设置", href: "/planner/settings", icon: "settings" },
 ];
 
@@ -75,6 +76,15 @@ function NavIcon({
       <svg {...common}>
         <path d="M9 6h11M9 12h11M9 18h11" />
         <path d="M4 6l1.3 1.3L7.5 5M4 12l1.3 1.3L7.5 11M4 18l1.3 1.3L7.5 17" />
+      </svg>
+    );
+  }
+
+  if (type === "sync") {
+    return (
+      <svg {...common}>
+        <path d="M20 7v5h-5M4 17v-5h5" />
+        <path d="M6.2 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 11.8-3" />
       </svg>
     );
   }
@@ -369,7 +379,7 @@ export default function Sidebar() {
         className="ios-tabbar fixed inset-x-0 bottom-0 z-50 md:hidden"
         aria-label="主导航"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-5">
+        <div className="mx-auto grid max-w-lg grid-cols-6">
           {defaultNavItems.map((item) => {
             const active = isActive(item.href);
 
