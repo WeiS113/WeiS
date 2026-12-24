@@ -43,6 +43,12 @@ internal sealed class ApiClient
         using var response = await _http.SendAsync(request);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("更新任务状态失败。");
     }
+    public async Task RevokeDevice(string token)
+    {
+        using var request = Request(HttpMethod.Delete, "/api/tasks/device/self", token);
+        using var response = await _http.SendAsync(request);
+        if (!response.IsSuccessStatusCode) throw new InvalidOperationException("撤销设备连接失败。");
+    }
     public async Task AddTask(string token, string title)
     {
         using var request = Request(HttpMethod.Post, "/api/tasks/device/tasks", token, new { title, completed = false, priority = "normal", project = "Windows 桌面", tags = Array.Empty<string>() });
