@@ -25,7 +25,7 @@ Native iOS companion and WidgetKit extension for WeiS Tasks.
 
 ## Sync behavior
 
-The first version deliberately scopes EventKit access to the dedicated WeiS list. It does not scan, modify, or delete reminders in other lists. A local reminder without a WeiS marker is imported as a new WeiS task. Tasks from WeiS are created or updated in the dedicated list. Deleting a local reminder does not delete its cloud task.
+The first version deliberately scopes EventKit access to the dedicated WeiS list. It does not scan, modify, or delete reminders in other lists. A local reminder without a WeiS marker is imported as a new WeiS task. Tasks from WeiS are created or updated in the dedicated list. Deleting a local reminder does not delete its cloud task; the next sync recreates the reminder from the remaining WeiS task. If a task is deleted from WeiS or Microsoft To Do, its linked reminder is removed on the next iPhone sync.
 
 iOS controls when WidgetKit timelines refresh. The widget fetches fresh data when its timeline runs and is explicitly reloaded after an in-app sync; it is not a continuously running background process.
 
