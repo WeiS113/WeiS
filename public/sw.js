@@ -19,6 +19,16 @@ async function storeToken(token) {
   });
   db.close();
 }
+async function clearToken() {
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(TOKEN_KEY);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
 async function readToken() {
   const db = await openDb();
   const value = await new Promise((resolve, reject) => {
@@ -51,6 +61,16 @@ self.addEventListener("activate", (event) => {
   })());
 });
 self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "WEIS_CLEAR_AUTH_TOKEN") {
+    event.waitUntil((async () => {
+      await clearToken();
+      if (self.widgets) {
+        const widget = await self.widgets.getByTag("weis-tasks-today");
+        if (widget) await renderWidget(widget);
+      }
+    })());
+    return;
+  }
   if (event.data && event.data.type === "WEIS_AUTH_TOKEN" && typeof event.data.token === "string") {
     event.waitUntil((async () => {
       await storeToken(event.data.token);
