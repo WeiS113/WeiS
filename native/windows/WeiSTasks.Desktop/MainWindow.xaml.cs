@@ -39,6 +39,24 @@ public partial class MainWindow : Window
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshTasks();
 
+    private async void Disconnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_token)) return;
+        var result = MessageBox.Show("撤销此设备后，需要重新生成配对码才能连接。继续吗？", "WeiS Tasks", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (result != MessageBoxResult.Yes) return;
+        try
+        {
+            await _api.RevokeDevice(_token);
+            TokenStore.Delete();
+            _token = null;
+            _tasks.Clear();
+            PairPanel.Visibility = Visibility.Visible;
+            StatusText.Text = "设备已撤销，请重新配对。";
+            CountText.Text = "等待连接";
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
+
     private async void Pair_Click(object sender, RoutedEventArgs e)
     {
         try
