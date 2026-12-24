@@ -1,0 +1,28 @@
+{
+  "id": "/",
+  "name": "WeiS Personal Space",
+  "short_name": "WeiS",
+  "description": "WeiS Tasks, Planner and personal workspace.",
+  "lang": "zh-CN",
+  "start_url": "/planner",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f7f9",
+  "theme_color": "#c45b68",
+  "icons": [{ "src": "/weis-tasks.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }],
+  "widgets": [{
+    "name": "WeiS 今日待办",
+    "short_name": "WeiS Tasks",
+    "description": "快速查看 WeiS 中尚未完成的任务。",
+    "tag": "weis-tasks-today",
+    "template": "weis-tasks-template",
+    "ms_ac_template": "/widgets/tasks-template.json",
+    "data": "/api/tasks/widget-data",
+    "type": "application/json",
+    "screenshots": [{ "src": "/widgets/tasks-preview.svg", "sizes": "600x400", "label": "WeiS 今日待办小组件" }],
+    "icons": [{ "src": "/weis-tasks.svg", "sizes": "any", "type": "image/svg+xml" }],
+    "auth": true,
+    "update": 900,
+    "multiple": false
+  }]
+}
