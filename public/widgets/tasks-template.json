@@ -1,0 +1,16 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    { "type": "TextBlock", "text": "WeiS Tasks", "weight": "Bolder", "size": "Large", "color": "Accent" },
+    { "type": "TextBlock", "text": "\${summary}", "size": "Small", "isSubtle": true, "wrap": true },
+    { "type": "Container", "$data": "\${tasks}", "items": [
+      { "type": "ColumnSet", "columns": [
+        { "type": "Column", "width": "stretch", "items": [{ "type": "TextBlock", "text": "\${title}", "wrap": true, "maxLines": 2 }] },
+        { "type": "Column", "width": "auto", "items": [{ "type": "TextBlock", "text": "\${dueLabel}", "size": "Small", "color": "Accent" }] }
+      ], "separator": true, "spacing": "Small" }
+    ]},
+    { "type": "ActionSet", "actions": [{ "type": "Action.OpenUrl", "title": "打开 WeiS Tasks", "url": "\${openUrl}" }] }
+  ]
+}
