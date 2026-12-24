@@ -34,8 +34,18 @@ internal sealed class ApiClient
     }
     public async Task<List<WeiSTask>> GetTasks(string token)
     {
-        var response = await Send<TaskListResponse>(Request(HttpMethod.Get, "/api/tasks/device/tasks", token));
-        return response.Tasks;
+        var all = new List<WeiSTask>();
+        var offset = 0;
+        while (true)
+        {
+            var response = await Send<TaskListResponse>(Request(HttpMethod.Get, "/api/tasks/device/tasks?offset=" + offset, token));
+            all.AddRange(response.Tasks);
+            if (response.NextOffset is not int next) break;
+            if (next <= offset || next > 1_000_000) throw new InvalidOperationException("任务分页响应无效。");
+            offset = next;
+        }
+        return all.OrderBy(x => x.DueDate ?? "9999-99-99")
+            .ThenBy(x => x.DueTime ?? "99:99").ThenBy(x => x.Id).ToList();
     }
     public async Task SetCompleted(string token, WeiSTask task, bool completed)
     {
