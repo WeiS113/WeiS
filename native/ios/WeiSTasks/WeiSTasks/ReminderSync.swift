@@ -25,26 +25,52 @@ final class ReminderSync {
         for reminder in reminders {
             if let taskID = readTaskID(reminder.notes) {
                 guard let remote = taskByID[taskID] else {
-                    // The cloud task was deleted elsewhere; remove its linked reminder instead of resurrecting it.
+                    // fetchTasks loads every page, so a missing linked task was deleted from WeiS.
                     try store.remove(reminder, commit: true)
                     continue
                 }
                 seenIDs.insert(taskID)
-                let localChanged = (reminder.lastModifiedDate ?? .distantPast) > (parseISO(remote.updated_at) ?? .distantPast).addingTimeInterval(1)
-                if localChanged {
+                let localHash = fingerprint(reminder)
+                let remoteHash = fingerprint(remote)
+                let syncedHash = readFingerprint(reminder.notes)
+
+                guard let syncedHash else {
+                    apply(remote, to: reminder, calendar: calendar)
+                    try store.save(reminder, commit: true)
+                    continue
+                }
+
+                let localChanged = localHash != syncedHash
+                let remoteChanged = remoteHash != syncedHash
+                if localChanged && !remoteChanged {
                     try await TaskAPI.updateTask(taskID, title: reminder.title, completed: reminder.isCompleted,
                         dueDate: reminderDueDate(reminder), dueTime: reminderDueTime(reminder),
                         priority: priorityName(reminder.priority), notes: stripMarker(reminder.notes))
-                } else {
+                    reminder.notes = appendMarkers(stripMarker(reminder.notes), id: taskID, hash: localHash)
+                    try store.save(reminder, commit: true)
+                } else if remoteChanged && !localChanged {
                     apply(remote, to: reminder, calendar: calendar)
                     try store.save(reminder, commit: true)
+                } else if localChanged && remoteChanged {
+                    let localModified = reminder.lastModifiedDate ?? .distantPast
+                    let remoteModified = parseISO(remote.updated_at) ?? .distantPast
+                    if localModified > remoteModified {
+                        try await TaskAPI.updateTask(taskID, title: reminder.title, completed: reminder.isCompleted,
+                            dueDate: reminderDueDate(reminder), dueTime: reminderDueTime(reminder),
+                            priority: priorityName(reminder.priority), notes: stripMarker(reminder.notes))
+                        reminder.notes = appendMarkers(stripMarker(reminder.notes), id: taskID, hash: localHash)
+                        try store.save(reminder, commit: true)
+                    } else {
+                        apply(remote, to: reminder, calendar: calendar)
+                        try store.save(reminder, commit: true)
+                    }
                 }
             } else {
                 let created = try await TaskAPI.createTask(title: reminder.title,
                     dueDate: reminderDueDate(reminder), dueTime: reminderDueTime(reminder),
                     completed: reminder.isCompleted, priority: priorityName(reminder.priority),
                     notes: stripMarker(reminder.notes))
-                reminder.notes = appendMarker(stripMarker(reminder.notes), id: created.id)
+                reminder.notes = appendMarkers(stripMarker(reminder.notes), id: created.id, hash: fingerprint(created))
                 try store.save(reminder, commit: true)
                 taskByID[created.id] = created
                 seenIDs.insert(created.id)
@@ -74,10 +100,10 @@ final class ReminderSync {
         reminder.title = task.title
         reminder.isCompleted = task.completed
         reminder.priority = task.priority == "high" ? 1 : task.priority == "low" ? 9 : 5
-        reminder.notes = appendMarker(task.notes, id: task.id)
         if let dateText = task.due_date, let date = dateFrom(dateText, time: task.due_time) {
             reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         } else { reminder.dueDateComponents = nil }
+        reminder.notes = appendMarkers(task.notes, id: task.id, hash: fingerprint(task))
     }
 
     private func readTaskID(_ notes: String?) -> Int? {
@@ -87,12 +113,38 @@ final class ReminderSync {
         }
         return nil
     }
-    private func appendMarker(_ notes: String?, id: Int) -> String {
+    private let hashPrefix = "WEIS_SYNCED_HASH:"
+
+    private func appendMarkers(_ notes: String?, id: Int, hash: String) -> String {
         let clean = stripMarker(notes)
-        return clean.isEmpty ? markerPrefix + String(id) : clean + "\n" + markerPrefix + String(id)
+        let markers = [markerPrefix + String(id), hashPrefix + hash].joined(separator: "\n")
+        return clean.isEmpty ? markers : clean + "\n" + markers
     }
     private func stripMarker(_ notes: String?) -> String {
-        (notes ?? "").components(separatedBy: .newlines).filter { !$0.hasPrefix(markerPrefix) }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        (notes ?? "").components(separatedBy: .newlines)
+            .filter { !$0.hasPrefix(markerPrefix) && !$0.hasPrefix(hashPrefix) }
+            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private func readFingerprint(_ notes: String?) -> String? {
+        notes?.components(separatedBy: .newlines)
+            .first(where: { $0.hasPrefix(hashPrefix) })?
+            .replacingOccurrences(of: hashPrefix, with: "")
+    }
+    private func fingerprint(_ reminder: EKReminder) -> String {
+        fingerprint(title: reminder.title, completed: reminder.isCompleted,
+                    dueDate: reminderDueDate(reminder), dueTime: reminderDueTime(reminder),
+                    priority: priorityName(reminder.priority), notes: stripMarker(reminder.notes))
+    }
+    private func fingerprint(_ task: WeiSTask) -> String {
+        fingerprint(title: task.title, completed: task.completed, dueDate: task.due_date,
+                    dueTime: task.due_time, priority: task.priority ?? "normal", notes: task.notes ?? "")
+    }
+    private func fingerprint(title: String, completed: Bool, dueDate: String?, dueTime: String?,
+                             priority: String, notes: String) -> String {
+        let normalizedTime = (dueTime == "00:00" ? nil : dueTime) ?? ""
+        let payload = [title, completed ? "1" : "0", dueDate ?? "", normalizedTime,
+                       priority, notes].joined(separator: "\u{1F}")
+        return SHA256.hash(data: Data(payload.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private func parseISO(_ value: String?) -> Date? {
         guard let value else { return nil }
