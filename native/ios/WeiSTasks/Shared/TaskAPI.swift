@@ -7,7 +7,11 @@ enum TaskAPI {
     }
 
     private static func request(path: String, method: String = "GET", body: [String: Any]? = nil, token: String? = nil) async throws -> Data {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        try await request(url: baseURL.appending(path: path), method: method, body: body, token: token)
+    }
+
+    private static func request(url: URL, method: String = "GET", body: [String: Any]? = nil, token: String? = nil) async throws -> Data {
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
@@ -32,7 +36,12 @@ enum TaskAPI {
         var allTasks: [WeiSTask] = []
         var offset = 0
         while true {
-            let data = try await request(path: "/api/tasks/device/tasks?offset=\(offset)", token: token)
+            var components = URLComponents(url: baseURL.appending(path: "/api/tasks/device/tasks"), resolvingAgainstBaseURL: false)
+            components?.queryItems = [URLQueryItem(name: "offset", value: String(offset))]
+            guard let pageURL = components?.url else {
+                throw NSError(domain: "WeiSTasksAPI", code: 400, userInfo: [NSLocalizedDescriptionKey: "无法构造任务分页地址。"])
+            }
+            let data = try await request(url: pageURL, token: token)
             let page = try JSONDecoder().decode(TaskListResponse.self, from: data)
             allTasks.append(contentsOf: page.tasks)
             guard let next = page.nextOffset else { break }
