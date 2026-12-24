@@ -1,0 +1,33 @@
+name: Validate WeiS Native Task Clients
+on:
+  push:
+    branches: [main]
+    paths:
+      - "native/ios/**"
+      - "native/windows/**"
+      - ".github/workflows/validate-native-task-clients.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: native/ios/WeiSTasks
+        run: xcodegen generate
+      - name: Build iOS app and WidgetKit extension
+        working-directory: native/ios/WeiSTasks
+        run: xcodebuild -project WeiSTasks.xcodeproj -scheme WeiSTasks -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build Windows floating widget
+        run: dotnet build native/windows/WeiSTasks.Desktop/WeiSTasks.Desktop.csproj --configuration Release
