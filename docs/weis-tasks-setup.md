@@ -1,0 +1,71 @@
+# WeiS Tasks deployment and setup
+
+WeiS Tasks adds Microsoft To Do synchronization, Apple Reminders support through an iOS companion app, a Windows desktop floating window, and a Windows 11 PWA widget.
+
+## 1. Apply the database migration
+
+Run the file supabase/migrations/202612240001_weis_tasks_integrations.sql in the Supabase SQL Editor. The migration is additive: it adds task sync metadata and integration/device tables without deleting existing Planner tasks.
+
+## 2. Configure server environment variables
+
+Set these variables in the production hosting environment:
+
+| Variable | Purpose |
+|---|---|
+| SUPABASE_SERVICE_ROLE_KEY | Server-only access to encrypted integration tokens and paired devices |
+| WEIS_TOKEN_ENCRYPTION_KEY | AES-256-GCM encryption key for Microsoft access/refresh tokens |
+| WEIS_OAUTH_STATE_SECRET | HMAC signing key for OAuth state |
+| MICROSOFT_CLIENT_ID | Microsoft Entra application ID |
+| MICROSOFT_CLIENT_SECRET | Microsoft Entra client secret value |
+| MICROSOFT_TENANT_ID | Usually common for personal and work/school accounts |
+| MICROSOFT_REDIRECT_URI | Exact HTTPS callback URL |
+| CRON_SECRET | Secret used to authorize scheduled sync requests |
+
+Generate independent cryptographic secrets on a trusted machine:
+
+- Encryption key: openssl rand -base64 32
+- OAuth state key: openssl rand -hex 32
+- Cron secret: openssl rand -hex 32
+
+Never prefix these secrets with NEXT_PUBLIC_, commit them to Git, or place them in the iOS/Windows client source.
+
+## 3. Register Microsoft To Do
+
+1. Open Microsoft Entra admin center → App registrations → New registration.
+2. Select accounts in any organizational directory and personal Microsoft accounts if both account types are required.
+3. Add a Web redirect URI exactly matching MICROSOFT_REDIRECT_URI, for example https://your-domain.example/api/integrations/microsoft/callback.
+4. Create a client secret and copy its Value into MICROSOFT_CLIENT_SECRET.
+5. Under API permissions, add Microsoft Graph Delegated permissions Tasks.ReadWrite and User.Read. The authorization request also asks for openid, profile, and offline_access.
+6. Set the variables above and redeploy the web application.
+7. Open WeiS → Planner → 同步 → 连接 Microsoft To Do, authorize, then click 立即双向同步.
+
+The sync uses Microsoft Graph To Do task-list and task APIs, including task delta queries. Lists are matched to WeiS project names. Deleting a task in Microsoft To Do removes its mapped WeiS task on the next delta sync; deleting a WeiS task removes its mapped Microsoft task on the next sync. Disconnecting the integration removes only WeiS sync credentials and mappings, not Microsoft tasks.
+
+## 4. Enable scheduled Microsoft sync
+
+The repository adds a Vercel Cron entry for /api/cron/tasks-sync every 15 minutes. Set CRON_SECRET in the hosting environment. If the project is deployed on a different platform, configure an equivalent authenticated GET schedule with the same Authorization: Bearer CRON_SECRET header.
+
+The in-app sync button remains available for immediate manual synchronization.
+
+## 5. Pair an iPhone
+
+1. Open WeiS → Planner → 同步 and generate an iPhone pairing code.
+2. Build the iOS companion from native/ios/WeiSTasks using XcodeGen and Xcode.
+3. Replace the placeholder domain in both iOS target Info.plist files.
+4. Configure your Apple Developer Team, the group.com.weis.tasks App Group, and the shared Keychain group in both targets.
+5. Install the app on your iPhone, enter the one-time pairing code, and grant Reminders permission.
+6. The app uses a dedicated Apple Reminders list named WeiS; it does not scan or modify other lists.
+
+WidgetKit refresh timing is controlled by iOS. Opening the companion app and running Sync updates the Reminders list and reloads the home-screen widget. Interactive widget completion updates the WeiS task immediately.
+
+## 6. Windows desktop and Windows 11 widgets
+
+- Native floating window: build native/windows/WeiSTasks.Desktop/WeiSTasks.Desktop.csproj with Visual Studio 2022 and .NET 8. Configure weis-settings.json, then pair using a one-time code from WeiS. The WPF window is topmost and refreshes every 30 seconds.
+- Windows 11 Widgets Board: install WeiS as a PWA in Microsoft Edge, then press Win+W and add the WeiS 今日待办 widget. The PWA manifest defines the Adaptive Card widget and its service worker updates it while authenticated.
+
+## 7. Security notes
+
+- Microsoft OAuth tokens are encrypted on the server with AES-256-GCM. They are not returned to the browser.
+- Paired device tokens are returned only once, stored as hashes in Supabase, and can be revoked by deleting the corresponding row in task_devices.
+- The iOS app stores its device token in a shared Keychain access group. The Windows app protects its token with Windows DPAPI.
+- Device pairing codes are single-use and expire after 10 minutes.
