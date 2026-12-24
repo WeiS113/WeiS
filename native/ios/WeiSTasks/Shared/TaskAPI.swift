@@ -41,14 +41,14 @@ enum TaskAPI {
             "project": "Apple 提醒事项", "notes": notes ?? ""
         ]
         let data = try await request(path: "/api/tasks/device/tasks", method: "POST", body: body, token: token)
-        return try JSONDecoder().decode(WeiSTask.self, from: JSONSerialization.jsonObject(with: data) as! [String: Any]["task"] as! Data)
+        return try JSONDecoder().decode(TaskObjectResponse.self, from: data).task
     }
 
     static func updateTask(_ id: Int, title: String, completed: Bool, dueDate: String?, dueTime: String?, priority: String, notes: String?) async throws {
         guard let token = DeviceTokenStore.read() else { throw NSError(domain: "WeiSTasks", code: 401) }
         var body: [String: Any] = ["id": id, "title": title, "completed": completed, "priority": priority, "notes": notes ?? ""]
-        body["due_date"] = dueDate ?? NSNull() as Any
-        body["due_time"] = dueTime ?? NSNull() as Any
+        body["due_date"] = dueDate.map { $0 as Any } ?? NSNull()
+        body["due_time"] = dueTime.map { $0 as Any } ?? NSNull()
         _ = try await request(path: "/api/tasks/device/tasks", method: "PATCH", body: body, token: token)
     }
 }
