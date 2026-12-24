@@ -11,6 +11,8 @@
   <key>NSRemindersFullAccessUsageDescription</key><string>WeiS Tasks 需要访问你指定的「WeiS」提醒事项列表，以便在 WeiS 与 Apple 提醒事项之间同步任务。</string>
   <key>WEIS_API_BASE_URL</key><string>https://YOUR-WEIS-DOMAIN</string>
   <key>WEIS_KEYCHAIN_GROUP</key><string>$(AppIdentifierPrefix)com.weis.tasks.shared</string>
+  <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>com.weis.tasks.refresh</string></array>
+  <key>UIBackgroundModes</key><array><string>fetch</string></array>
   <key>UILaunchScreen</key><dict/>
   <key>UISupportedInterfaceOrientations</key>
   <array><string>UIInterfaceOrientationPortrait</string></array>
