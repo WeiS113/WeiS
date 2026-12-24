@@ -12,9 +12,10 @@ export default function TaskWidgetServiceWorker() {
         const sendSession = async () => {
           const { data } = await supabase.auth.getSession();
           const token = data.session?.access_token;
-          if (!cancelled && token) {
+          if (!cancelled) {
             const worker = registration.active || registration.waiting || registration.installing;
-            worker?.postMessage({ type: "WEIS_AUTH_TOKEN", token });
+            if (token) worker?.postMessage({ type: "WEIS_AUTH_TOKEN", token });
+            else worker?.postMessage({ type: "WEIS_CLEAR_AUTH_TOKEN" });
           }
         };
         await sendSession();
