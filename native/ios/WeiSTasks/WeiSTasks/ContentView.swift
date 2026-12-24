@@ -51,7 +51,7 @@ struct ContentView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await store.sync() } } label: { Image(systemName: "arrow.clockwise") }.disabled(store.isBusy || !store.isPaired)
                 }
-            }.task { await store.load() }
+            }.task { if store.isPaired { await store.sync() } else { await store.load() } }
         }
     }
 }
