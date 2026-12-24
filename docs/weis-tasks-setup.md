@@ -43,7 +43,7 @@ The sync uses Microsoft Graph To Do task-list and task APIs, including task delt
 
 ## 4. Enable scheduled Microsoft sync
 
-The repository adds a Vercel Cron entry for /api/cron/tasks-sync every 15 minutes. Set CRON_SECRET in the hosting environment. If the project is deployed on a different platform, configure an equivalent authenticated GET schedule with the same Authorization: Bearer CRON_SECRET header.
+The repository adds a Vercel Schedule for /api/cron/tasks-sync every 15 minutes. The configuration uses the current schedules property (rather than legacy crons) and is compatible with Vercel Hobby's 15-minute minimum interval. Set CRON_SECRET in the hosting environment; Vercel sends it as Authorization: Bearer CRON_SECRET. If the project is deployed on a different platform, configure an equivalent authenticated GET schedule.
 
 The in-app sync button remains available for immediate manual synchronization.
 
@@ -56,7 +56,7 @@ The in-app sync button remains available for immediate manual synchronization.
 5. Install the app on your iPhone, enter the one-time pairing code, and grant Reminders permission.
 6. The app uses a dedicated Apple Reminders list named WeiS; it does not scan or modify other lists.
 
-WidgetKit refresh timing is controlled by iOS. Opening the companion app and running Sync updates the Reminders list and reloads the home-screen widget. Interactive widget completion updates the WeiS task immediately.
+The app registers an iOS background app-refresh task with a 30-minute earliest interval; iOS decides whether and when it actually runs, so background execution is best-effort rather than guaranteed. Opening the companion app and running Sync updates the Reminders list and reloads the home-screen widget. Interactive widget completion updates the WeiS task immediately.
 
 ## 6. Windows desktop and Windows 11 widgets
 
