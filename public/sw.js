@@ -58,7 +58,22 @@ self.addEventListener("message", (event) => {
     })());
   }
 });
-self.addEventListener("widgetinstall", (event) => event.waitUntil(renderWidget(event.widget)));
+self.addEventListener("widgetinstall", (event) => {
+  event.waitUntil((async () => {
+    const tag = event.widget.definition.tag;
+    try {
+      const tags = await self.registration.periodicSync.getTags();
+      if (!tags.includes(tag)) {
+        await self.registration.periodicSync.register(tag, {
+          minInterval: Number(event.widget.definition.update || 900) * 1000
+        });
+      }
+    } catch (error) {
+      // Periodic Background Sync is optional and may be unavailable or permission-gated.
+    }
+    await renderWidget(event.widget);
+  })());
+});
 self.addEventListener("widgetresume", (event) => event.waitUntil(renderWidget(event.widget)));
 self.addEventListener("widgetuninstall", (event) => {
   event.waitUntil((async () => { if (event.widget.instances.length === 1 && self.registration.periodicSync) await self.registration.periodicSync.unregister(event.widget.definition.tag); })());
