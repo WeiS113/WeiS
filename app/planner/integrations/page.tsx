@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Sidebar from "../../../components/Sidebar";
-import TaskWidgetServiceWorker from "../../../components/TaskWidgetServiceWorker";
 import { supabase } from "../../../lib/supabase";
 
 type MicrosoftStatus = { connected: boolean; accountEmail: string | null; connectedAt: string | null; lastSyncAt: string | null; lastError: string | null };
@@ -100,7 +99,6 @@ export default function TaskIntegrationsPage() {
 
   return (
     <main className="min-h-screen bg-[#f7f7f9] text-slate-900">
-      <TaskWidgetServiceWorker />
       <div className="flex min-h-screen">
         <Sidebar />
         <section className="min-w-0 flex-1 px-5 py-8 md:px-10">
