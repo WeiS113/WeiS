@@ -29,6 +29,11 @@ The first version deliberately scopes EventKit access to the dedicated WeiS list
 
 iOS controls when WidgetKit timelines refresh. The widget fetches fresh data when its timeline runs and is explicitly reloaded after an in-app sync; it is not a continuously running background process.
 
+
+## Signed iPhone installation
+
+For a physical iPhone IPA, configure the GitHub Actions secrets documented in `docs/weis-tasks-setup.md` and run the **Build and Sign WeiS Tasks for iPhone** workflow. The ordinary CI build targets the iOS Simulator and is not installable on a physical iPhone. The signed workflow exports App Store Connect distribution; install the app through TestFlight after uploading the IPA.
+
 ## Server requirements
 
 The deployed WeiS server must have migrations 202612240001_weis_tasks_integrations.sql and 202612240002_weis_tasks_pairing_rate_limit.sql applied and SUPABASE_SERVICE_ROLE_KEY configured. The device endpoints are /api/tasks/device/redeem and /api/tasks/device/tasks.
