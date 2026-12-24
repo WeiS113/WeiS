@@ -31,6 +31,11 @@ enum TaskAPI {
         return try JSONDecoder().decode(RedeemResponse.self, from: data).token
     }
 
+    static func revokeDevice() async throws {
+        guard let token = DeviceTokenStore.read() else { return }
+        _ = try await request(path: "/api/tasks/device/self", method: "DELETE", token: token)
+    }
+
     static func fetchTasks() async throws -> [WeiSTask] {
         guard let token = DeviceTokenStore.read() else { throw NSError(domain: "WeiSTasks", code: 401, userInfo: [NSLocalizedDescriptionKey: "请先连接 WeiS 账号。"]) }
         var allTasks: [WeiSTask] = []
