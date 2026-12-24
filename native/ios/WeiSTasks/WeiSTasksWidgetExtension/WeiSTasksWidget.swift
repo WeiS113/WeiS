@@ -6,17 +6,22 @@ struct WeiSTasksEntry: TimelineEntry { let date: Date; let tasks: [WeiSTask] }
 struct WeiSTasksProvider: TimelineProvider {
     func placeholder(in context: Context) -> WeiSTasksEntry { WeiSTasksEntry(date: .now, tasks: []) }
     func getSnapshot(in context: Context, completion: @escaping (WeiSTasksEntry) -> Void) {
-        completion(WeiSTasksEntry(date: .now, tasks: cachedTasks().filter { !$0.completed }.prefix(5).map { $0 }))
+        completion(WeiSTasksEntry(date: .now, tasks: visibleTasks(cachedTasks(), family: context.family)))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<WeiSTasksEntry>) -> Void) {
         Task {
             let tasks = (try? await TaskAPI.fetchTasks()) ?? cachedTasks()
-            let openTasks = tasks.filter { !$0.completed }.prefix(5).map { $0 }
+            let openTasks = visibleTasks(tasks, family: context.family)
             if let data = try? JSONEncoder().encode(tasks) { UserDefaults(suiteName: "group.com.weis.tasks")?.set(data, forKey: "cachedTasks") }
             let entry = WeiSTasksEntry(date: .now, tasks: openTasks)
             completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60))))
         }
     }
+    private func visibleTasks(_ tasks: [WeiSTask], family: WidgetFamily) -> [WeiSTask] {
+        let limit = family == .systemSmall ? 2 : family == .systemMedium ? 4 : 8
+        return Array(tasks.filter { !$0.completed }.prefix(limit))
+    }
+
     private func cachedTasks() -> [WeiSTask] {
         guard let data = UserDefaults(suiteName: "group.com.weis.tasks")?.data(forKey: "cachedTasks"),
               let tasks = try? JSONDecoder().decode([WeiSTask].self, from: data) else { return [] }
