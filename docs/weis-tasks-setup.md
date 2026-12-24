@@ -54,7 +54,7 @@ The in-app sync button remains available for immediate manual synchronization.
 3. Replace the placeholder domain in both iOS target Info.plist files.
 4. Configure your Apple Developer Team, the group.com.weis.tasks App Group, and the shared Keychain group in both targets.
 5. Install the app on your iPhone, enter the one-time pairing code, and grant Reminders permission.
-6. The app uses a dedicated Apple Reminders list named WeiS; it does not scan or modify other lists.
+6. The app uses a dedicated Apple Reminders list named WeiS; it does not scan or modify other lists. Deleting a reminder locally does not delete the cloud task; the next sync recreates it. Deleting a cloud task removes its linked Apple reminder on the next iPhone sync.
 
 The app registers an iOS background app-refresh task with a 30-minute earliest interval; iOS decides whether and when it actually runs, so background execution is best-effort rather than guaranteed. Opening the companion app and running Sync updates the Reminders list and reloads the home-screen widget. Interactive widget completion updates the WeiS task immediately.
 
