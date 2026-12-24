@@ -136,7 +136,6 @@ export async function syncMicrosoftTasks(userId: string) {
   let integrationId: string | null = null;
   let lockAcquired = false;
   try {
-  try {
     const { data: integrationMeta, error: metaError } = await admin.from("task_integrations")
       .select("id").eq("user_id", userId).eq("provider", "microsoft").maybeSingle();
     if (metaError) throw metaError;
