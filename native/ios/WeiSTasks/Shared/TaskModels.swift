@@ -29,3 +29,7 @@ struct RedeemResponse: Decodable {
 struct APIErrorResponse: Decodable {
     let error: String?
 }
+
+struct TaskObjectResponse: Decodable {
+    let task: WeiSTask
+}
