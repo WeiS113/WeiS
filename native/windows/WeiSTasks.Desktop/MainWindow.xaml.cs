@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Globalization;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -114,7 +115,27 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(_token)) { StatusText.Text = "请先连接 WeiS 账号。"; return; }
         var title = NewTaskBox.Text.Trim();
         if (title.Length == 0) return;
-        try { await _api.AddTask(_token, title); NewTaskBox.Clear(); await RefreshTasks(); }
+        string? dueDate = null;
+        var dueText = NewDueDateBox.Text.Trim();
+        if (dueText.Length > 0)
+        {
+            if (!DateOnly.TryParseExact(dueText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            {
+                StatusText.Text = "截止日期请使用 YYYY-MM-DD 格式。";
+                NewDueDateBox.Focus();
+                return;
+            }
+            dueDate = parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        var priority = NewPriorityBox.SelectedIndex switch { 1 => "high", 2 => "low", _ => "normal" };
+        try
+        {
+            await _api.AddTask(_token, title, dueDate, priority);
+            NewTaskBox.Clear();
+            NewDueDateBox.Clear();
+            NewPriorityBox.SelectedIndex = 0;
+            await RefreshTasks();
+        }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 }
