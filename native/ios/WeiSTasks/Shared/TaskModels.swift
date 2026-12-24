@@ -19,6 +19,7 @@ struct WeiSTask: Codable, Identifiable, Hashable {
 
 struct TaskListResponse: Decodable {
     let tasks: [WeiSTask]
+    let nextOffset: Int?
 }
 
 struct RedeemResponse: Decodable {
