@@ -1,0 +1,54 @@
+import Foundation
+
+enum TaskAPI {
+    static var baseURL: URL {
+        let raw = Bundle.main.object(forInfoDictionaryKey: "WEIS_API_BASE_URL") as? String ?? "https://YOUR-WEIS-DOMAIN"
+        return URL(string: raw)!
+    }
+
+    private static func request(path: String, method: String = "GET", body: [String: Any]? = nil, token: String? = nil) async throws -> Data {
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let apiError = try? JSONDecoder().decode(APIErrorResponse.self, from: data)
+            throw NSError(domain: "WeiSTasksAPI", code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: apiError?.error ?? "WeiS API request failed."])
+        }
+        return data
+    }
+
+    static func redeem(code: String, deviceName: String) async throws -> String {
+        let data = try await request(path: "/api/tasks/device/redeem", method: "POST",
+                                     body: ["code": code, "name": deviceName])
+        return try JSONDecoder().decode(RedeemResponse.self, from: data).token
+    }
+
+    static func fetchTasks() async throws -> [WeiSTask] {
+        guard let token = DeviceTokenStore.read() else { throw NSError(domain: "WeiSTasks", code: 401, userInfo: [NSLocalizedDescriptionKey: "请先连接 WeiS 账号。"]) }
+        let data = try await request(path: "/api/tasks/device/tasks", token: token)
+        return try JSONDecoder().decode(TaskListResponse.self, from: data).tasks
+    }
+
+    static func createTask(title: String, dueDate: String?, dueTime: String?, completed: Bool, priority: String, notes: String?) async throws -> WeiSTask {
+        guard let token = DeviceTokenStore.read() else { throw NSError(domain: "WeiSTasks", code: 401) }
+        let body: [String: Any] = [
+            "title": title, "completed": completed, "due_date": dueDate as Any? ?? NSNull(),
+            "due_time": dueTime as Any? ?? NSNull(), "priority": priority,
+            "project": "Apple 提醒事项", "notes": notes ?? ""
+        ]
+        let data = try await request(path: "/api/tasks/device/tasks", method: "POST", body: body, token: token)
+        return try JSONDecoder().decode(WeiSTask.self, from: JSONSerialization.jsonObject(with: data) as! [String: Any]["task"] as! Data)
+    }
+
+    static func updateTask(_ id: Int, title: String, completed: Bool, dueDate: String?, dueTime: String?, priority: String, notes: String?) async throws {
+        guard let token = DeviceTokenStore.read() else { throw NSError(domain: "WeiSTasks", code: 401) }
+        var body: [String: Any] = ["id": id, "title": title, "completed": completed, "priority": priority, "notes": notes ?? ""]
+        body["due_date"] = dueDate ?? NSNull() as Any
+        body["due_time"] = dueTime ?? NSNull() as Any
+        _ = try await request(path: "/api/tasks/device/tasks", method: "PATCH", body: body, token: token)
+    }
+}
