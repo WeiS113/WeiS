@@ -55,7 +55,15 @@ enum TaskAPI {
             }
             offset = next
         }
-        return allTasks
+        return allTasks.sorted {
+            let leftDate = $0.due_date ?? "9999-99-99"
+            let rightDate = $1.due_date ?? "9999-99-99"
+            if leftDate != rightDate { return leftDate < rightDate }
+            let leftTime = $0.due_time ?? "99:99"
+            let rightTime = $1.due_time ?? "99:99"
+            if leftTime != rightTime { return leftTime < rightTime }
+            return $0.id < $1.id
+        }
     }
 
     static func createTask(title: String, dueDate: String?, dueTime: String?, completed: Bool, priority: String, notes: String?) async throws -> WeiSTask {
