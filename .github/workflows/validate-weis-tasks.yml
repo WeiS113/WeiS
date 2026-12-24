@@ -1,0 +1,39 @@
+name: Validate WeiS Tasks
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/api/integrations/**"
+      - "app/api/tasks/**"
+      - "app/api/cron/tasks-sync/**"
+      - "app/planner/integrations/**"
+      - "app/planner/widget/**"
+      - "components/TaskWidgetServiceWorker.tsx"
+      - "components/Sidebar.tsx"
+      - "lib/server/**"
+      - "native/ios/**"
+      - "native/windows/**"
+      - "public/manifest.webmanifest"
+      - "public/sw.js"
+      - "public/widgets/**"
+      - "supabase/migrations/**"
+      - "app/layout.tsx"
+      - "vercel.json"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build Next.js
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: build-only-placeholder-key
+        run: npm run build
