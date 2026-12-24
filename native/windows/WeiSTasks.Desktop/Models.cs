@@ -13,7 +13,10 @@ public sealed class WeiSTask
     [JsonIgnore] public string DueLabel => string.IsNullOrWhiteSpace(DueDate) ? "未安排" : DueDate + (string.IsNullOrWhiteSpace(DueTime) ? "" : " · " + DueTime);
     [JsonIgnore] public string PriorityLabel => Priority == "high" ? "重要" : "";
 }
-public sealed class TaskListResponse { [JsonPropertyName("tasks")] public List<WeiSTask> Tasks { get; set; } = []; }
+public sealed class TaskListResponse {
+    [JsonPropertyName("tasks")] public List<WeiSTask> Tasks { get; set; } = [];
+    [JsonPropertyName("nextOffset")] public int? NextOffset { get; set; }
+}
 public sealed class RedeemResponse { [JsonPropertyName("token")] public string Token { get; set; } = ""; }
 public sealed class ApiErrorResponse { [JsonPropertyName("error")] public string? Error { get; set; } }
 public sealed class AppSettings { public string ApiBaseUrl { get; set; } = "https://YOUR-WEIS-DOMAIN"; }
