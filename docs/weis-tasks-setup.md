@@ -78,12 +78,12 @@ The normal CI workflow builds an unsigned iOS Simulator target only. It does not
 
 ## 6. Windows desktop and Windows 11 widgets
 
-- Native floating window: build native/windows/WeiSTasks.Desktop/WeiSTasks.Desktop.csproj with Visual Studio 2022 and .NET 8. Configure weis-settings.json, then pair using a one-time code from WeiS. The WPF window is topmost and refreshes every 30 seconds.
+- Native floating window: build native/windows/WeiSTasks.Desktop/WeiSTasks.Desktop.csproj with Visual Studio 2022 and .NET 8. Configure weis-settings.json, then pair using a one-time code from WeiS. The WPF window is topmost, refreshes every 30 seconds, supports quick task creation with due date/priority, and has a disconnect control that revokes its device token.
 - Windows 11 Widgets Board: install WeiS as a PWA in Microsoft Edge, then press Win+W and add the WeiS 今日待办 widget. The PWA manifest defines the Adaptive Card widget and its service worker updates it while authenticated.
 
 ## 7. Security notes
 
 - Microsoft OAuth tokens are encrypted on the server with AES-256-GCM. They are not returned to the browser.
 - Paired device tokens are returned only once, stored as hashes in Supabase, and can be revoked by deleting the corresponding row in task_devices.
-- The iOS app stores its device token in a shared Keychain access group. The Windows app protects its token with Windows DPAPI.
+- The iOS app stores its device token in a shared Keychain access group. The Windows app protects its token with Windows DPAPI. Both native apps can revoke their paired-device token from the disconnect control.
 - Device pairing codes are single-use and expire after 10 minutes.
