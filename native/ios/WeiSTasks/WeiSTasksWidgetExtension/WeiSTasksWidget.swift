@@ -9,9 +9,10 @@ struct WeiSTasksProvider: TimelineProvider {
         completion(WeiSTasksEntry(date: .now, tasks: visibleTasks(cachedTasks(), family: context.family)))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<WeiSTasksEntry>) -> Void) {
+        let family = context.family
         Task {
             let tasks = (try? await TaskAPI.fetchTasks()) ?? cachedTasks()
-            let openTasks = visibleTasks(tasks, family: context.family)
+            let openTasks = visibleTasks(tasks, family: family)
             if let data = try? JSONEncoder().encode(tasks) { UserDefaults(suiteName: "group.com.weis.tasks")?.set(data, forKey: "cachedTasks") }
             let entry = WeiSTasksEntry(date: .now, tasks: openTasks)
             completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60))))
