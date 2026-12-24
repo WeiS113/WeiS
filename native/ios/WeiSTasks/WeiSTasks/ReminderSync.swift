@@ -23,7 +23,12 @@ final class ReminderSync {
         var seenIDs = Set<Int>()
 
         for reminder in reminders {
-            if let taskID = readTaskID(reminder.notes), let remote = taskByID[taskID] {
+            if let taskID = readTaskID(reminder.notes) {
+                guard let remote = taskByID[taskID] else {
+                    // The cloud task was deleted elsewhere; remove its linked reminder instead of resurrecting it.
+                    try store.remove(reminder, commit: true)
+                    continue
+                }
                 seenIDs.insert(taskID)
                 let localChanged = (reminder.lastModifiedDate ?? .distantPast) > (parseISO(remote.updated_at) ?? .distantPast).addingTimeInterval(1)
                 if localChanged {
