@@ -15,11 +15,11 @@ jobs:
         run: brew install xcodegen
       - name: Prepare signing credentials
         env:
-          APPLE_TEAM_ID: \${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: \${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: \${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY_BASE64: \${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
-          WEIS_API_BASE_URL: \${{ secrets.WEIS_API_BASE_URL }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          WEIS_API_BASE_URL: ${{ secrets.WEIS_API_BASE_URL }}
         run: |
           set -euo pipefail
           test -n "$APPLE_TEAM_ID"
@@ -28,13 +28,13 @@ jobs:
           test -n "$ASC_PRIVATE_KEY_BASE64"
           test -n "$WEIS_API_BASE_URL"
           mkdir -p "$RUNNER_TEMP/asc"
-          echo "$ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_\${ASC_KEY_ID}.p8"
+          echo "$ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
           plutil -replace WEIS_API_BASE_URL -string "$WEIS_API_BASE_URL" native/ios/WeiSTasks/WeiSTasks/Info.plist
           plutil -replace WEIS_API_BASE_URL -string "$WEIS_API_BASE_URL" native/ios/WeiSTasks/WeiSTasksWidgetExtension/Info.plist
           echo "APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
           echo "ASC_KEY_ID=$ASC_KEY_ID" >> "$GITHUB_ENV"
           echo "ASC_ISSUER_ID=$ASC_ISSUER_ID" >> "$GITHUB_ENV"
-          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_\${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
       - name: Generate Xcode project
         working-directory: native/ios/WeiSTasks
         run: xcodegen generate
@@ -77,6 +77,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: WeiSTasks-iPhone-IPA
-          path: \${{ runner.temp }}/WeiSTasks-IPA/*.ipa
+          path: ${{ runner.temp }}/WeiSTasks-IPA/*.ipa
           if-no-files-found: error
           retention-days: 30
