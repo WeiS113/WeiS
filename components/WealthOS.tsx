@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 import WealthAnalytics from "./WealthAnalytics";
+import WealthDataQuality from "./WealthDataQuality";
+import WealthAutomationStatus from "./WealthAutomationStatus";
 import { calculateAssetPosition } from "../lib/wealth-calculations";
 import { calculateConcentration, calculateStressTest, STRESS_SCENARIOS, type StressShockSet } from "../lib/wealth-risk";
 import { buildGoalFundingPlan } from "../lib/wealth-goals";
@@ -12,7 +14,7 @@ import { buildGoalAssetFunding } from "../lib/wealth-goal-assets";
 import { buildGoalContributionSummary, calculateGoalCurrentAmount } from "../lib/wealth-goal-contributions";
 import { buildCashflowSummary, CASHFLOW_EXPENSE_CATEGORIES, CASHFLOW_INCOME_CATEGORIES } from "../lib/wealth-cashflow";
 import {
-  ALLOCATION_CLASSES, ALLOCATION_PRESETS, calculateAllocation, compoundValue,
+  ALLOCATION_CLASSES, ALLOCATION_PRESETS, buildNewMoneyAllocationPlan, calculateAllocation, compoundValue,
   emergencyCoverageMonths, inferAllocationClass, normalizeTargets, portfolioHealth,
   type AllocationClass
 } from "../lib/wealth-os";
@@ -108,6 +110,19 @@ function MiniLine({values}:{values:number[]}) {
 function allocationLabel(key:string) {
  return ALLOCATION_CLASSES.find((item)=>item.key===key)?.label || key;
 }
+async function fetchAllPages<T>(queryPage: (from: number, to: number) => any): Promise<{ data: T[] | null; error: any }> {
+ const rows: T[] = [];
+ const pageSize = 500;
+ for (let offset = 0; offset < 1000000; offset += pageSize) {
+  const { data, error } = await queryPage(offset, offset + pageSize - 1);
+  if (error) return { data: null, error };
+  const page = (data ?? []) as T[];
+  rows.push(...page);
+  if (page.length < pageSize) break;
+ }
+ return { data: rows, error: null };
+}
+
 export default function WealthOS() {
  const router=useRouter();
  const [view,setView]=useState<View>("overview");
@@ -119,6 +134,7 @@ export default function WealthOS() {
  const [coreReady,setCoreReady]=useState(false);
  const [extensionsReady,setExtensionsReady]=useState(false);
  const [message,setMessage]=useState("");
+ const [qualityRefreshKey,setQualityRefreshKey]=useState(0);
  const [assets,setAssets]=useState<Asset[]>([]);
  const [transactions,setTransactions]=useState<Tx[]>([]);
  const [cashflows,setCashflows]=useState<Cashflow[]>([]);
@@ -164,16 +180,16 @@ export default function WealthOS() {
   if(authError||!user){router.replace("/login");return;}
   setUserId(user.id);
 const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,cashflowResult,cashflowReviewResult,goalLinkResult,goalContributionResult]=await Promise.all([
-   supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
-   supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true}).order("created_at",{ascending:true}),
+   fetchAllPages<Asset>((from,to)=>supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}).range(from,to)),
+   fetchAllPages<Tx>((from,to)=>supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true}).order("created_at",{ascending:true}).order("id",{ascending:true}).range(from,to)),
    supabase.from("wealth_daily_snapshots").select("snapshot_date,net_worth,data_status").eq("user_id",user.id).order("snapshot_date",{ascending:true}).limit(180),
    supabase.from("wealth_strategy_profiles").select("*").eq("user_id",user.id).maybeSingle(),
-   supabase.from("wealth_goals").select("*").eq("user_id",user.id).order("target_date",{ascending:true}),
+   fetchAllPages<Goal>((from,to)=>supabase.from("wealth_goals").select("*").eq("user_id",user.id).order("target_date",{ascending:true}).range(from,to)),
    supabase.from("wealth_rebalance_plans").select("id,title,status,portfolio_value,recommendations,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(5),
-   supabase.from("wealth_cashflows").select("*").eq("user_id",user.id).order("flow_date",{ascending:false}).order("created_at",{ascending:false}).limit(1000),
-   supabase.from("wealth_cashflow_monthly_reviews").select("month_start,reviewed_at").eq("user_id",user.id).order("month_start",{ascending:false}),
-    supabase.from("wealth_goal_asset_links").select("*").eq("user_id",user.id).order("created_at",{ascending:true}),
-    supabase.from("wealth_goal_contributions").select("*").eq("user_id",user.id).order("contribution_date",{ascending:false}).order("created_at",{ascending:false}).limit(2000)
+   fetchAllPages<Cashflow>((from,to)=>supabase.from("wealth_cashflows").select("*").eq("user_id",user.id).order("flow_date",{ascending:false}).order("created_at",{ascending:false}).range(from,to)),
+   fetchAllPages<CashflowReview>((from,to)=>supabase.from("wealth_cashflow_monthly_reviews").select("month_start,reviewed_at").eq("user_id",user.id).order("month_start",{ascending:false}).range(from,to)),
+   fetchAllPages<GoalAssetLink>((from,to)=>supabase.from("wealth_goal_asset_links").select("*").eq("user_id",user.id).order("created_at",{ascending:true}).range(from,to)),
+   fetchAllPages<GoalContribution>((from,to)=>supabase.from("wealth_goal_contributions").select("*").eq("user_id",user.id).order("contribution_date",{ascending:false}).order("created_at",{ascending:false}).range(from,to))
   ]);
   if(assetResult.error||txResult.error){
    setCoreReady(false);
@@ -202,6 +218,7 @@ const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,c
   }else setProfile(defaultProfile());
   setGoals(((goalResult.data??[]) as any[]).map((row)=>({...row,target_amount:num(row.target_amount),current_amount:num(row.current_amount),monthly_contribution:num(row.monthly_contribution),priority:num(row.priority),funding_mode:row.funding_mode==="linked_assets"?"linked_assets":"manual"})) as Goal[]);
   setSavedPlans(((planResult.data??[]) as any[]).map((row)=>({...row,portfolio_value:num(row.portfolio_value),recommendations:Array.isArray(row.recommendations)?row.recommendations:[]})) as SavedPlan[]);
+  setQualityRefreshKey((value)=>value+1);
   setLoading(false);
  },[router]);
  useEffect(()=>{void load();},[load]);
@@ -241,6 +258,8 @@ const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,c
  const stressShocks=useMemo(()=>Object.fromEntries(ALLOCATION_CLASSES.map(({key})=>[key,Number(stressShockInputs[key])])) as StressShockSet,[stressShockInputs]);
  const stressResult=useMemo(()=>calculateStressTest(positions,stressShocks),[positions,stressShocks]);
  const goalFundingPlan=useMemo(()=>buildGoalFundingPlan(goals.map((goal)=>({...goal,current_amount:goalBalanceById.get(goal.id)?.currentAmount??goal.current_amount})),effectiveMonthlyContribution,asOfDate),[goals,effectiveMonthlyContribution,goalBalanceById,asOfDate]);
+ const monthlyInvestmentBudget=Math.max(0,effectiveMonthlyContribution-goalFundingPlan.totalRecommendedMonthly);
+ const newMoneyPlan=useMemo(()=>buildNewMoneyAllocationPlan(allocationRows,monthlyInvestmentBudget),[allocationRows,monthlyInvestmentBudget]);
  const goalFundingById=useMemo(()=>new Map(goalFundingPlan.lines.map((line)=>[line.id,line])),[goalFundingPlan]);
   const activeGoalMonthlyPlan=goals.filter((goal)=>goal.status==="active").reduce((sum,goal)=>sum+num(goal.monthly_contribution),0);
   const activeGoalMonthlyActual=goals.filter((goal)=>goal.status==="active").reduce((sum,goal)=>sum+(goalContributionById.get(goal.id)?.monthContributed??0),0);
