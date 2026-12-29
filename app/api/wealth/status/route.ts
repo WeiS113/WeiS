@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
+import { MARKET_SCHEDULES, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,12 +36,12 @@ export async function GET(request: NextRequest) {
 
   // Supabase REST responses are capped; page the user's full asset list instead of silently
   // omitting assets after the default row limit.
-  const assets: { id: string; asset_type: string; ticker: string | null; current_price: number | string; price_as_of: string | null }[] = [];
+  const assets: { id: string; asset_type: string; market_region: MarketRegion; ticker: string | null; current_price: number | string; price_as_of: string | null }[] = [];
   let assetsError: { message: string } | null = null;
   const pageSize = 500;
   for (let offset = 0; offset < 1000000; offset += pageSize) {
     const page = await userClient.from("wealth_assets")
-      .select("id,asset_type,ticker,current_price,price_as_of,archived")
+      .select("id,asset_type,market_region,ticker,current_price,price_as_of,archived")
       .eq("user_id", userId).eq("archived", false)
       .order("id", { ascending: true }).range(offset, offset + pageSize - 1);
     if (page.error) { assetsError = page.error; break; }
@@ -66,6 +67,29 @@ export async function GET(request: NextRequest) {
     return !Number.isFinite(timestamp) || (now - timestamp) / 86400000 > 7;
   });
   const timestamps = marketAssets.map(a => a.price_as_of).filter((v): v is string => Boolean(v)).sort();
+  const marketBreakdown = MARKET_SCHEDULES.map(market => {
+    const rows = marketAssets.filter(asset => asset.market_region === market.region);
+    const priced = rows.filter(asset => asset.price_as_of && Number(asset.current_price) > 0);
+    const stale = rows.filter(asset => {
+      if (!asset.price_as_of || Number(asset.current_price) <= 0) return true;
+      const age = (now - new Date(asset.price_as_of).getTime()) / 86400000;
+      return !Number.isFinite(age) || age > 7;
+    });
+    const latest = rows.map(asset => asset.price_as_of).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+    return {
+      region: market.region,
+      label: market.label,
+      timezone: market.timezone,
+      equity_refresh: market.equityRefresh,
+      fund_polls: market.fundPolls,
+      equity_hours: market.equityHours,
+      total_assets: rows.length,
+      priced_assets: priced.length,
+      stale_assets: stale.length,
+      missing_assets: rows.length - priced.length,
+      latest_price_as_of: latest
+    };
+  });
 
   let jobLogTableReady = false;
   let lastRun: JobRun | null = null;
@@ -99,6 +123,7 @@ export async function GET(request: NextRequest) {
       stale_assets: staleAssets.length,
       missing_assets: marketAssets.length - pricedAssets.length,
       latest_price_as_of: timestamps.at(-1) ?? null,
+      markets: marketBreakdown,
     },
   }, { headers: { "Cache-Control": "no-store, max-age=0" } });
 }
