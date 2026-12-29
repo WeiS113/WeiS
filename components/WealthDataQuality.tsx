@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { calculateAssetPosition } from "../lib/wealth-calculations";
 
 type Asset = {
   id: string; name: string; asset_type: string; ticker: string | null;
@@ -44,8 +45,10 @@ export default function WealthDataQuality({ userId, assets, transactions, refres
     const active = assets.filter(a => !a.archived);
     const byId = new Map(active.map(a => [a.id, a]));
     const tickerGroups = new Map<string, Asset[]>();
+    const heldQuantity = new Map(active.map(asset => [asset.id, calculateAssetPosition(asset, transactions).quantity]));
 
     for (const asset of active) {
+      const hasPosition = (heldQuantity.get(asset.id) ?? 0) > 1e-8;
       const fx = num(asset.fx_to_cny);
       if (!Number.isFinite(fx) || fx <= 0) {
         result.push({ level: "error", title: "汇率无效", detail: asset.name + " 的人民币汇率必须大于 0。", assetId: asset.id });
@@ -53,19 +56,19 @@ export default function WealthDataQuality({ userId, assets, transactions, refres
         result.push({ level: "warning", title: "人民币汇率不为 1", detail: asset.name + " 的币种是 CNY，但汇率为 " + fx + "。", assetId: asset.id });
       }
 
-      if (!asset.price_as_of) {
-        result.push({ level: "warning", title: "缺少估值时间", detail: asset.name + " 没有报价时间戳，当前市值可能无法核验。", assetId: asset.id });
-      } else {
+      if (hasPosition && !asset.price_as_of) {
+        result.push({ level: "warning", title: "持仓缺少估值时间", detail: asset.name + " 有实际持仓但没有报价时间戳，当前市值无法核验。", assetId: asset.id });
+      } else if (hasPosition && asset.price_as_of) {
         const age = daysOld(asset.price_as_of);
         const isMarket = Boolean(asset.ticker) && ["fund", "stock", "etf"].includes(asset.asset_type);
         const threshold = isMarket ? 7 : 30;
         if (age > threshold) {
-          result.push({ level: "warning", title: "估值可能过期", detail: asset.name + " 的估值已 " + age + " 天未更新（建议阈值 " + threshold + " 天）。", assetId: asset.id });
+          result.push({ level: "warning", title: "持仓估值可能过期", detail: asset.name + " 的估值已 " + age + " 天未更新（建议阈值 " + threshold + " 天）。", assetId: asset.id });
         }
       }
       if(asset.asset_type==="cash"&&Math.abs(num(asset.current_price)-1)>1e-8)result.push({level:"error",title:"现金账户单位价格异常",detail:asset.name+" 的现金账户单位价格应固定为 1。",assetId:asset.id});
-      if (num(asset.current_price) <= 0) {
-        result.push({ level: "warning", title: "当前单价为零", detail: asset.name + " 的当前单价为 0；若仍有持仓，资产市值会被计为 0。", assetId: asset.id });
+      if (hasPosition && num(asset.current_price) <= 0) {
+        result.push({ level: "warning", title: "持仓当前单价为零", detail: asset.name + " 仍有持仓但当前单价为 0，资产市值会被计为 0。", assetId: asset.id });
       }
       if (asset.ticker) {
         const key = asset.asset_type + ":" + asset.ticker.trim().toUpperCase();
