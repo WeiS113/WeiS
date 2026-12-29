@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid symbol for selected market" }, { status: 400 });
 
   try {
-    let result: Result;
+    let result: Result | null = null;
     if (region !== "CN") {
       // Yahoo Finance chart endpoint accepts exchange-qualified symbols, e.g. 0700.HK,
       // 7203.T, VOD.L, SAP.DE, D05.SI. Coverage is provider-dependent.
@@ -87,7 +87,8 @@ export async function GET(request: NextRequest) {
             if (!valuationResponse.ok) continue;
             const valuationPayload = await valuationResponse.json();
             const rawRows = valuationPayload?.Datas ?? valuationPayload?.Data ?? valuationPayload?.data ?? [];
-            const rows = Array.isArray(rawRows) ? rawRows : rawRows ? [rawRows] : [];
+            const nestedRows = rawRows?.Datas ?? rawRows?.Data ?? rawRows?.data ?? rawRows?.List ?? rawRows?.list;
+            const rows = Array.isArray(nestedRows) ? nestedRows : Array.isArray(rawRows) ? rawRows : rawRows ? [rawRows] : [];
             const item = rows.find((row: Record<string, unknown>) => String(row.FCODE ?? row.fundcode ?? "") === code) ?? rows[0];
             const estimate = num(item?.GSZ ?? item?.gsz);
             const estimateTime = quoteTime(item?.GZTIME ?? item?.gztime);
@@ -106,7 +107,7 @@ export async function GET(request: NextRequest) {
             }
           } catch { /* try the alternate public valuation host */ }
         }
-        if (result!) return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+        if (result) return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
       }
       const url = `https://fundmobapi.eastmoney.com/FundMNewApi/FundMNDetailInformation?FCODE=${code}&deviceid=weis&plat=Iphone&product=EFund&version=6.5.5`;
       const urls = [url,`https://fundmobapi.eastmoney.com/FundMNewApi/FundMNBasicInformation?FCODE=${code}&deviceid=weis&plat=Android&product=EFund&version=6.2.8`];
@@ -127,7 +128,7 @@ export async function GET(request: NextRequest) {
           });
           if(backup.ok){
             const raw=await backup.text();
-            const found=raw.match(/Data_netWorthTrend\s*=\s*(\[[\s\S]*?\\])\s*;/);
+            const found=raw.match(/Data_netWorthTrend\s*=\s*(\[[\s\S]*?\])\s*;/);
             if(found){
               const rows=JSON.parse(found[1]) as {x?:number;y?:number;equityReturn?:number}[];
               const last=rows.at(-1);
@@ -151,6 +152,7 @@ export async function GET(request: NextRequest) {
       if (String(data?.f57 ?? "") !== code) throw new Error("Symbol not found");
       result = { code, name: String(data.f58 || code), kind, price: num(data.f43) !== null && num(data.f43)! > 0 ? num(data.f43) : null, change: num(data.f170), time: quoteTime(data.f86), source: intraday ? "东方财富·境内盘中行情（可能存在数据延迟）" : "东方财富·境内最新行情", valuation_type: intraday ? "intraday" : "close" };
     }
+    if (!result) throw new Error("No usable quote or published NAV returned");
     if (result.price === null || result.price <= 0 || !result.time) throw new Error("Invalid, missing, or undated price");
     return NextResponse.json(result, { headers: { "Cache-Control": intraday ? "no-store" : "public, s-maxage=15, stale-while-revalidate=30" } });
   } catch {
