@@ -14,7 +14,7 @@ alter table public.wealth_assets
 -- even when their underlying exposure is overseas. Users can override every asset in the UI.
 update public.wealth_assets
 set market_region = case
-  when asset_type = 'fund' then 'CN'
+  when asset_type = 'fund' and currency = 'CNY' then 'CN'
   when currency = 'HKD' then 'HK'
   when currency = 'USD' then 'US'
   when currency = 'JPY' then 'JP'
