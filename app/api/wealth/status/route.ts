@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
-import { MARKET_SCHEDULES, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
+import { isMarketTradingNow, MARKET_SCHEDULES, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,8 +76,19 @@ export async function GET(request: NextRequest) {
       return !Number.isFinite(age) || age > 7;
     });
     const latest = rows.map(asset => asset.price_as_of).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+    const marketOpen = isMarketTradingNow(market.region);
+    const liveEligible = rows.filter(asset => asset.asset_type !== "fund" || market.region === "CN");
+    const liveFresh = liveEligible.filter(asset => {
+      if (!asset.price_as_of || Number(asset.current_price) <= 0) return false;
+      const ageMs = now - new Date(asset.price_as_of).getTime();
+      return Number.isFinite(ageMs) && ageMs >= -60000 && ageMs <= 5 * 60 * 1000;
+    });
     return {
       region: market.region,
+      market_open: marketOpen,
+      live_eligible_assets: liveEligible.length,
+      live_fresh_assets: liveFresh.length,
+      live_stale_assets: marketOpen ? Math.max(0, liveEligible.length - liveFresh.length) : 0,
       label: market.label,
       timezone: market.timezone,
       equity_refresh: market.equityRefresh,
