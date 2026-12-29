@@ -16,6 +16,8 @@ on:
       - "components/WealthOS.tsx"
       - "components/WealthAnalytics.tsx"
       - "components/WealthDataQuality.tsx"
+      - "components/WealthAutomationStatus.tsx"
+      - "docs/wealth-core-setup.md"
       - "components/MyHoldings.tsx"
       - "lib/supabase.ts"
       - "lib/wealth-calculations.ts"
