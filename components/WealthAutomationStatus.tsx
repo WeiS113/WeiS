@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { formatMarketTime, MARKET_SCHEDULES, type MarketRegion } from "../lib/wealth-market-scheduler";
 
 type Status = {
   service_configured: boolean;
@@ -9,7 +10,14 @@ type Status = {
   job_log_error: string | null;
   last_run: { run_date: string; status: "success" | "partial" | "failed"; completed_at: string | null; summary: Record<string, unknown> | null } | null;
   latest_snapshot: { snapshot_date: string; data_status: "complete" | "partial" | "stale"; net_worth: number; created_at: string } | null;
-  quote_summary: { supported_assets: number; priced_assets: number; stale_assets?: number; missing_assets?: number; latest_price_as_of: string | null };
+  quote_summary: {
+    supported_assets: number;
+    priced_assets: number;
+    stale_assets?: number;
+    missing_assets?: number;
+    latest_price_as_of: string | null;
+    markets?: { region: MarketRegion; label: string; timezone: string; equity_refresh: string; fund_polls: string[]; equity_hours: string; total_assets: number; priced_assets: number; stale_assets: number; missing_assets: number; latest_price_as_of: string | null }[];
+  };
 };
 
 const dateTime = (value: string | null | undefined) => value
@@ -61,7 +69,7 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[.18em] text-indigo-500">VALUATION AUTOMATION</p>
           <h2 className="mt-1 text-base font-semibold text-slate-950">每日估值与后台任务</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">计划每日 19:30（Asia/Shanghai）更新支持的市场行情并生成净资产快照，实际触发可能有调度延迟。基金使用最新公布净值，不是盘中实时估值。</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">按各交易所当地收盘时间更新股票/ETF，按基金净值披露窗口分时轮询；所有市场采用独立时区，自动适配夏令时。基金使用最新公布净值，不是盘中实时估值。</p>
         </div>
         <button onClick={() => void load()} disabled={loading} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
           {loading ? "检查中…" : "刷新状态"}
@@ -90,12 +98,32 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
           <p className="mt-1 text-[10px] text-slate-500">自动覆盖基金、股票及 ETF</p>
         </div>
       </div>
+      <div className="mt-5 overflow-x-auto rounded-xl border border-slate-100">
+        <div className="border-b border-slate-100 px-3 py-3">
+          <p className="text-xs font-semibold text-slate-800">全球市场独立估值计划</p>
+          <p className="mt-1 text-[10px] leading-4 text-slate-400">股票/ETF 在当地市场收盘后刷新；基金在预计净值披露后轮询两次。时间均为对应市场当地时间。</p>
+        </div>
+        <table className="w-full min-w-[760px] text-left text-[11px]">
+          <thead className="bg-slate-50 text-[10px] text-slate-400"><tr><th className="px-3 py-2">市场</th><th className="px-3 py-2">交易时区</th><th className="px-3 py-2">股票 / ETF 刷新</th><th className="px-3 py-2">基金净值轮询</th><th className="px-3 py-2">报价覆盖</th><th className="px-3 py-2">最新数据（当地时间）</th></tr></thead>
+          <tbody>{MARKET_SCHEDULES.map(market=>{
+            const row=status?.quote_summary?.markets?.find(item=>item.region===market.region);
+            return <tr key={market.region} className="border-t border-slate-100">
+              <td className="px-3 py-2.5 font-semibold text-slate-700">{market.label}</td>
+              <td className="px-3 py-2.5 text-slate-500">{market.timezone}</td>
+              <td className="px-3 py-2.5 tabular-nums text-slate-600">{market.equityRefresh}</td>
+              <td className="px-3 py-2.5 tabular-nums text-slate-600">{market.fundPolls.join(" / ")}</td>
+              <td className="px-3 py-2.5 tabular-nums text-slate-600">{row?row.priced_assets+"/"+row.total_assets:"—"}</td>
+              <td className="px-3 py-2.5 text-slate-500">{row?formatMarketTime(row.latest_price_as_of,market.region):"—"}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
       {status && (!status.service_configured || !status.job_log_table_ready) && (
         <p className="mt-3 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
           {!status.service_configured ? "尚未配置 SUPABASE_SERVICE_ROLE_KEY，后台估值无法读取所有账户。" : status.job_log_error || "请执行 wealth_job_runs 数据库迁移。"}
         </p>
       )}
-      <p className="mt-3 text-[10px] leading-5 text-slate-400">后台行情只覆盖填写有效代码的场外基金、股票和 ETF。现金、存款、债券、黄金、海外资产及其他资产仍需维护估值和汇率。后台任务不会连接券商下单。</p>
+      <p className="mt-3 text-[10px] leading-5 text-slate-400">各市场交易所节假日仍会触发检查，但只有行情源返回比账本更新的有效时间戳才会写入；旧报价不会覆盖新报价。基金代码必须能被对应行情源识别，海外股票/ETF 使用 Yahoo Finance 代码格式（如 AAPL、0700.HK、7203.T、VOD.L、SAP.DE）。现金、存款、债券、黄金及其他非行情资产仍需维护估值和汇率。后台任务不会连接券商下单。</p>
     </section>
   );
 }
