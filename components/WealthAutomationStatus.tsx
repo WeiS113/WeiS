@@ -9,7 +9,7 @@ type Status = {
   job_log_error: string | null;
   last_run: { run_date: string; status: "success" | "partial" | "failed"; completed_at: string | null; summary: Record<string, unknown> | null } | null;
   latest_snapshot: { snapshot_date: string; data_status: "complete" | "partial" | "stale"; net_worth: number; created_at: string } | null;
-  quote_summary: { supported_assets: number; priced_assets: number; stale_assets?: number; latest_price_as_of: string | null };
+  quote_summary: { supported_assets: number; priced_assets: number; stale_assets?: number; missing_assets?: number; latest_price_as_of: string | null };
 };
 
 const dateTime = (value: string | null | undefined) => value
@@ -61,7 +61,7 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[.18em] text-indigo-500">VALUATION AUTOMATION</p>
           <h2 className="mt-1 text-base font-semibold text-slate-950">每日估值与后台任务</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">每日 19:30（Asia/Shanghai）更新支持的市场行情并生成净资产快照。基金使用最新公布净值，不是盘中实时估值。</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">计划每日 19:30（Asia/Shanghai）更新支持的市场行情并生成净资产快照，实际触发可能有调度延迟。基金使用最新公布净值，不是盘中实时估值。</p>
         </div>
         <button onClick={() => void load()} disabled={loading} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
           {loading ? "检查中…" : "刷新状态"}
@@ -82,7 +82,7 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
         <div className="rounded-xl bg-slate-50 p-3">
           <p className="text-[10px] text-slate-400">市场行情覆盖</p>
           <p className="mt-1 text-sm font-semibold text-slate-800">{status?.quote_summary?.priced_assets ?? 0}/{status?.quote_summary?.supported_assets ?? 0} 项已取得报价</p>
-          <p className="mt-1 text-[10px] text-slate-500">过期 {status?.quote_summary?.stale_assets ?? 0} 项</p>
+          <p className="mt-1 text-[10px] text-slate-500">过期 {status?.quote_summary?.stale_assets ?? 0} 项 · 缺失 {status?.quote_summary?.missing_assets ?? 0} 项</p>
         </div>
         <div className="rounded-xl bg-slate-50 p-3">
           <p className="text-[10px] text-slate-400">最新报价时间</p>
