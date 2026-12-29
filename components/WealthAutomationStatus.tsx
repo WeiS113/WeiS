@@ -108,11 +108,11 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
           <tbody>{MARKET_SCHEDULES.map(market=>{
             const row=status?.quote_summary?.markets?.find(item=>item.region===market.region);
             return <tr key={market.region} className="border-t border-slate-100">
-              <td className="px-3 py-2.5 font-semibold text-slate-700">{market.label}</td>
+              <td className="px-3 py-2.5 font-semibold text-slate-700">{market.label}<p className="mt-1 text-[9px] font-normal text-slate-400">{market.equityHours}</p></td>
               <td className="px-3 py-2.5 text-slate-500">{market.timezone}</td>
               <td className="px-3 py-2.5 tabular-nums text-slate-600">{market.equityRefresh}</td>
               <td className="px-3 py-2.5 tabular-nums text-slate-600">{market.fundPolls.join(" / ")}</td>
-              <td className="px-3 py-2.5 tabular-nums text-slate-600">{row?row.priced_assets+"/"+row.total_assets:"—"}</td>
+              <td className="px-3 py-2.5 tabular-nums text-slate-600">{row?row.priced_assets+"/"+row.total_assets:"—"}{row&&<p className="mt-1 text-[9px] text-slate-400">过期 {row.stale_assets} · 缺失 {row.missing_assets}</p>}</td>
               <td className="px-3 py-2.5 text-slate-500">{row?formatMarketTime(row.latest_price_as_of,market.region):"—"}</td>
             </tr>;
           })}</tbody>
