@@ -1,8 +1,134 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "schedules": {
-    "wealth-daily": {
-      "schedule": "30 19 * * *",
+    "wealth-cn-equity": {
+      "schedule": "20 15 * * 1-5",
+      "timezone": "Asia/Shanghai",
+      "path": "/api/cron/wealth?region=CN&assetType=stock%2Cetf",
+      "requestMethod": "GET"
+    },
+    "wealth-cn-fund-nav": {
+      "schedule": "30 20 * * 1-5",
+      "timezone": "Asia/Shanghai",
+      "path": "/api/cron/wealth?region=CN&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-cn-fund-nav-retry": {
+      "schedule": "30 22 * * 1-5",
+      "timezone": "Asia/Shanghai",
+      "path": "/api/cron/wealth?region=CN&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-hk-equity": {
+      "schedule": "20 16 * * 1-5",
+      "timezone": "Asia/Hong_Kong",
+      "path": "/api/cron/wealth?region=HK&assetType=stock%2Cetf",
+      "requestMethod": "GET"
+    },
+    "wealth-hk-fund-nav": {
+      "schedule": "30 19 * * 1-5",
+      "timezone": "Asia/Hong_Kong",
+      "path": "/api/cron/wealth?region=HK&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-hk-fund-nav-retry": {
+      "schedule": "0 22 * * 1-5",
+      "timezone": "Asia/Hong_Kong",
+      "path": "/api/cron/wealth?region=HK&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-jp-equity": {
+      "schedule": "45 15 * * 1-5",
+      "timezone": "Asia/Tokyo",
+      "path": "/api/cron/wealth?region=JP&assetType=stock%2Cetf",
+      "requestMethod": "GET"
+    },
+    "wealth-jp-fund-nav": {
+      "schedule": "30 18 * * 1-5",
+      "timezone": "Asia/Tokyo",
+      "path": "/api/cron/wealth?region=JP&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-jp-fund-nav-retry": {
+      "schedule": "0 21 * * 1-5",
+      "timezone": "Asia/Tokyo",
+      "path": "/api/cron/wealth?region=JP&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-sg-equity": {
+      "schedule": "20 17 * * 1-5",
+      "timezone": "Asia/Singapore",
+      "path": "/api/cron/wealth?region=SG&assetType=stock%2Cetf",
+      "requestMethod": "GET"
+    },
+    "wealth-sg-fund-nav": {
+      "schedule": "30 19 * * 1-5",
+      "timezone": "Asia/Singapore",
+      "path": "/api/cron/wealth?region=SG&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-sg-fund-nav-retry": {
+      "schedule": "30 21 * * 1-5",
+      "timezone": "Asia/Singapore",
+      "path": "/api/cron/wealth?region=SG&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-uk-equity": {
+      "schedule": "45 16 * * 1-5",
+      "timezone": "Europe/London",
+      "path": "/api/cron/wealth?region=UK&assetType=stock%2Cetf",
+      "requestMethod": "GET"
+    },
+    "wealth-uk-fund-nav": {
+      "schedule": "0 19 * * 1-5",
+      "timezone": "Europe/London",
+      "path": "/api/cron/wealth?region=UK&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-uk-fund-nav-retry": {
+      "schedule": "0 21 * * 1-5",
+      "timezone": "Europe/London",
+      "path": "/api/cron/wealth?region=UK&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-eu-equity": {
+      "schedule": "45 17 * * 1-5",
+      "timezone": "Europe/Berlin",
+      "path": "/api/cron/wealth?region=EU&assetType=stock%2Cetf",
+      "requestMethod": "GET"
+    },
+    "wealth-eu-fund-nav": {
+      "schedule": "30 19 * * 1-5",
+      "timezone": "Europe/Berlin",
+      "path": "/api/cron/wealth?region=EU&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-eu-fund-nav-retry": {
+      "schedule": "30 21 * * 1-5",
+      "timezone": "Europe/Berlin",
+      "path": "/api/cron/wealth?region=EU&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-us-equity": {
+      "schedule": "20 16 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/cron/wealth?region=US&assetType=stock%2Cetf",
+      "requestMethod": "GET"
+    },
+    "wealth-us-fund-nav": {
+      "schedule": "30 18 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/cron/wealth?region=US&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-us-fund-nav-retry": {
+      "schedule": "30 21 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/cron/wealth?region=US&assetType=fund",
+      "requestMethod": "GET"
+    },
+    "wealth-global-daily-snapshot": {
+      "schedule": "30 12 * * *",
       "timezone": "Asia/Shanghai",
       "path": "/api/cron/wealth",
       "requestMethod": "GET"
