@@ -1,6 +1,6 @@
 # WeiS Wealth scheduled valuation setup
 
-The scheduled job runs daily at 01:30 UTC (09:30 China Standard Time).
+The scheduled job runs daily at 19:30 Asia/Shanghai. This is after the domestic stock market close and allows more time for same-day fund NAV publication. Schedules use the explicit `Asia/Shanghai` timezone rather than a fixed UTC offset.
 
 ## Required Vercel environment variables
 
