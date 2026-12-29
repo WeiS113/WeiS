@@ -742,7 +742,7 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
  async function refreshQuotes() {
   const targets=activeAssets.filter((asset)=>asset.ticker&&["fund","stock","etf"].includes(asset.asset_type));
   if(!targets.length){setMessage("目前没有填写代码的基金、股票或 ETF。");return;}
-  setRefreshing(true);let updated=0,failed=0;
+  setRefreshing(true);let updated=0,failed=0,unchanged=0;
   for(let index=0;index<targets.length;index+=5){
    const batch=targets.slice(index,index+5);
    const results=await Promise.all(batch.map(async(asset)=>{
@@ -759,6 +759,10 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
    }));
    for(const result of results){
     if(!result){failed++;continue;}
+    const incomingTime=result.asOf?new Date(result.asOf).getTime():NaN;
+    const storedTime=result.asset.price_as_of?new Date(result.asset.price_as_of).getTime():NaN;
+    if(!Number.isFinite(incomingTime)){failed++;continue;}
+    if(Number.isFinite(storedTime)&&(incomingTime<storedTime||(incomingTime===storedTime&&Number(result.asset.current_price)===Number(result.quote.price)))){unchanged++;continue;}
     const {error}=await supabase.from("wealth_assets").update({current_price:Number(result.quote.price),price_source:result.quote.source,price_as_of:result.asOf,updated_at:new Date().toISOString()}).eq("id",result.asset.id).eq("user_id",userId);
     if(error){failed++;continue;}
     if(result.asOf){
@@ -767,7 +771,7 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
     updated++;
    }
   }
-  setRefreshing(false);setMessage("行情刷新完成："+updated+" 项成功，"+failed+" 项失败。缺少可靠报价时间的数据不会被标记为最新。");await load();
+  setRefreshing(false);setMessage("行情刷新完成："+updated+" 项更新，"+unchanged+" 项数据未变化/时间较旧，"+failed+" 项失败。旧报价不会覆盖新估值。");await load();
  }
  async function searchMarket() {
   const query=searchQuery.trim();
