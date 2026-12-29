@@ -106,7 +106,7 @@ export function buildNewMoneyAllocationPlan(
   const budget = Math.round(Math.max(0, Number.isFinite(monthlyBudget) ? monthlyBudget : 0) * 100) / 100;
   const underweight = allocation
     .filter(row => Number.isFinite(row.difference) && row.difference > 0.005)
-    .map(row => ({ row, gap: Math.max(0, row.difference) }));
+     .map(row => ({ row, gap: Math.round(Math.max(0, row.difference) * 100) / 100 }));
   const totalGap = Math.round(underweight.reduce((sum, item) => sum + item.gap, 0) * 100) / 100;
   const deployable = Math.min(budget, totalGap);
   if (deployable <= 0 || totalGap <= 0) {
@@ -122,7 +122,7 @@ export function buildNewMoneyAllocationPlan(
   const order = [...exact].sort((a, b) => b.remainder - a.remainder || a.row.key.localeCompare(b.row.key));
   for (const item of order) {
     if (remainingCents <= 0) break;
-    const cap = Math.floor(item.gap * 100 + 1e-8);
+    const cap = Math.round(item.gap * 100);
     if (item.cents < cap) { item.cents += 1; remainingCents -= 1; }
   }
 
