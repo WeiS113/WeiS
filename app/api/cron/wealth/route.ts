@@ -105,11 +105,18 @@ export async function GET(request: NextRequest) {
   const runDate = today();
   const errors: { asset_id: string; name: string; error: string }[] = [];
   let updated = 0, unchanged = 0, snapshotCount = 0;
-  const { data: assetsData, error: assetsError } = await supabase.from("wealth_assets")
-    .select("id,user_id,name,asset_type,ticker,currency,fx_to_cny,current_price,price_source,price_as_of")
-    .eq("archived", false);
-  if (assetsError) return NextResponse.json({ error: assetsError.message }, { status: 500 });
-  const assets = (assetsData ?? []) as Asset[];
+  const assets: Asset[] = [];
+  const pageSize = 500;
+  for (let offset = 0; offset < 1000000; offset += pageSize) {
+    const page = await supabase.from("wealth_assets")
+      .select("id,user_id,name,asset_type,ticker,currency,fx_to_cny,current_price,price_source,price_as_of")
+      .eq("archived", false).order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (page.error) return NextResponse.json({ error: page.error.message }, { status: 500 });
+    const rows = (page.data ?? []) as Asset[];
+    assets.push(...rows);
+    if (rows.length < pageSize) break;
+  }
   const marketAssets = assets.filter(a => a.ticker && ["fund","stock","etf"].includes(a.asset_type));
   const quoteResults = await mapLimit(marketAssets, 5, async asset => {
     try { return { asset, quote: await getQuote(asset), error: null as string|null }; }
@@ -142,12 +149,21 @@ export async function GET(request: NextRequest) {
 
   const userIds = [...new Set(assets.map(a => a.user_id))];
   for (const userId of userIds) {
-    const { data: txData, error: txError } = await supabase.from("wealth_transactions")
-      .select("id,user_id,asset_id,transaction_type,trade_date,created_at,quantity,unit_price,amount,fee,fx_rate")
-      .eq("user_id", userId).order("trade_date", { ascending: true });
+    const userTx: Tx[] = [];
+    let txError: { message: string } | null = null;
+    for (let offset = 0; offset < 1000000; offset += pageSize) {
+      const page = await supabase.from("wealth_transactions")
+        .select("id,user_id,asset_id,transaction_type,trade_date,created_at,quantity,unit_price,amount,fee,fx_rate")
+        .eq("user_id", userId)
+        .order("trade_date", { ascending: true }).order("created_at", { ascending: true }).order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (page.error) { txError = page.error; break; }
+      const rows = (page.data ?? []) as Tx[];
+      userTx.push(...rows);
+      if (rows.length < pageSize) break;
+    }
     if (txError) { errors.push({ asset_id: "user:"+userId, name: "用户账本", error: txError.message }); continue; }
     const userAssets = assets.filter(a => a.user_id === userId);
-    const userTx = (txData ?? []) as Tx[];
     const positions = userAssets.map(a => ({ asset:a, ...calculateAssetPosition(a,userTx) }));
     const totalAssets = positions.filter(p => p.asset.asset_type !== "liability").reduce((s,p)=>s+p.marketValue,0);
     const liabilities = positions.filter(p => p.asset.asset_type === "liability").reduce((s,p)=>s+p.marketValue,0);
