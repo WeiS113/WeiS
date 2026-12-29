@@ -1,7 +1,7 @@
 -- Regional market-aware valuation settings.
 -- Run once in Supabase SQL Editor after the wealth core migration.
 alter table public.wealth_assets
-  add column if not exists market_region text not null default 'CN';
+  add column if not exists market_region text;
 
 alter table public.wealth_assets
   drop constraint if exists wealth_assets_market_region_check;
@@ -23,7 +23,12 @@ set market_region = case
   when currency = 'SGD' then 'SG'
   else 'CN'
 end
-where market_region is null or market_region = 'CN';
+where market_region is null;
+
+alter table public.wealth_assets
+  alter column market_region set default 'CN';
+alter table public.wealth_assets
+  alter column market_region set not null;
 
 create index if not exists wealth_assets_market_region_idx
   on public.wealth_assets(market_region, asset_type)
