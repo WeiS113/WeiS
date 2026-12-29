@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "schedules": {
     "wealth-daily": {
-      "schedule": "30 1 * * *",
+      "schedule": "30 19 * * *",
+      "timezone": "Asia/Shanghai",
       "path": "/api/cron/wealth",
       "requestMethod": "GET"
     },
