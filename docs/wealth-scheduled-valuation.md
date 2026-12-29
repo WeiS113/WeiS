@@ -18,7 +18,7 @@ The Vercel Schedules configuration invokes the same authenticated worker with a 
 
 The times are operational polling windows after the reference market close or expected NAV publication, not a claim that every fund publishes at that exact minute. Market holidays can still trigger a check; the worker only writes a quote when the provider supplies a valid timestamp that is newer than the stored valuation. A stale holiday quote cannot overwrite a newer quote.
 
-A separate global daily snapshot runs at 12:30 Asia/Shanghai. It captures the latest available price for each market at that moment; because global exchanges close at different local dates and times, each holding retains its own `price_as_of` timestamp. The snapshot date is the Shanghai calendar date and is not a claim that every market has traded on that date.
+A separate global daily snapshot runs at 23:45 Asia/Shanghai, after the mainland/Hong Kong/Japan/Singapore fund polling windows and after the mainland trading session. It captures the latest available price for each market at that moment; because global exchanges close at different local dates and times, each holding retains its own `price_as_of` timestamp. The snapshot date is the Shanghai calendar date and is not a claim that every market has traded on that date.
 
 ## Asset market settings
 
