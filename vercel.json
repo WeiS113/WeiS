@@ -139,7 +139,7 @@
       "requestMethod": "GET"
     },
     "wealth-intraday-poll": {
-      "schedule": "*/15 * * * *",
+      "schedule": "*/30 * * * *",
       "path": "/api/cron/wealth?mode=intraday",
       "requestMethod": "GET"
     }
