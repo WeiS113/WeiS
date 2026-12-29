@@ -11,7 +11,7 @@ type Asset = {
 };
 type Tx = {
   id: string; asset_id: string; transaction_type: string; trade_date: string;
-  quantity: number; amount: number; fee: number; fx_rate: number; note: string | null;
+  quantity: number; unit_price: number; amount: number; fee: number; fx_rate: number; note: string | null;
 };
 type Check = { level: "error" | "warning" | "info"; title: string; detail: string; assetId?: string };
 const num = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
