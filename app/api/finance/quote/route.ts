@@ -9,7 +9,7 @@ function num(v: unknown): number | null {
 }
 function quoteTime(v: unknown): string | null {
   const s=String(v??"").trim();
-  if(/^20\\d{2}-\\d{2}-\\d{2} \\d{2}:\\d{2}(?::\\d{2})?$/.test(s)){const d=new Date(s.replace(" ","T")+(s.length===16?":00":"")+"+08:00");return Number.isNaN(d.getTime())?null:d.toISOString();}
+  if(/^20\d{2}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?$/.test(s)){const d=new Date(s.replace(" ","T")+(s.length===16?":00":"")+"+08:00");return Number.isNaN(d.getTime())?null:d.toISOString();}
   if(s.length===10&&s.startsWith("20")&&s[4]==="-"){const d=new Date(s+"T16:00:00+08:00");return Number.isNaN(d.getTime())?null:d.toISOString();}
   if((s.length===12||s.length===14)&&s.startsWith("20")&&[...s].every(c=>c>="0"&&c<="9")){const d=new Date(s.slice(0,4)+"-"+s.slice(4,6)+"-"+s.slice(6,8)+"T"+s.slice(8,10)+":"+s.slice(10,12)+":00+08:00");return Number.isNaN(d.getTime())?null:d.toISOString();}
   if(s.length===10&&[...s].every(c=>c>="0"&&c<="9")){const d=new Date(Number(s)*1000);return Number.isNaN(d.getTime())?null:d.toISOString();}
