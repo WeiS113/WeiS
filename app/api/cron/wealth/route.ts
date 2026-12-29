@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { calculateAssetPosition } from "../../../../lib/wealth-calculations";
-import { getMarketSchedule, isMarketRegion, marketLocalDate, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
+import { isMarketRegion, marketLocalDate, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
