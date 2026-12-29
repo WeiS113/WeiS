@@ -180,16 +180,16 @@ export default function WealthOS() {
   if(authError||!user){router.replace("/login");return;}
   setUserId(user.id);
 const [assetResult,txResult,snapshotResult,profileResult,goalResult,planResult,cashflowResult,cashflowReviewResult,goalLinkResult,goalContributionResult]=await Promise.all([
-   fetchAllPages<Asset>((from,to)=>supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}).range(from,to)),
+   fetchAllPages<Asset>((from,to)=>supabase.from("wealth_assets").select("*").eq("user_id",user.id).order("created_at",{ascending:false}).order("id",{ascending:false}).range(from,to)),
    fetchAllPages<Tx>((from,to)=>supabase.from("wealth_transactions").select("*").eq("user_id",user.id).order("trade_date",{ascending:true}).order("created_at",{ascending:true}).order("id",{ascending:true}).range(from,to)),
    supabase.from("wealth_daily_snapshots").select("snapshot_date,net_worth,data_status").eq("user_id",user.id).order("snapshot_date",{ascending:true}).limit(180),
    supabase.from("wealth_strategy_profiles").select("*").eq("user_id",user.id).maybeSingle(),
-   fetchAllPages<Goal>((from,to)=>supabase.from("wealth_goals").select("*").eq("user_id",user.id).order("target_date",{ascending:true}).range(from,to)),
+   fetchAllPages<Goal>((from,to)=>supabase.from("wealth_goals").select("*").eq("user_id",user.id).order("target_date",{ascending:true}).order("id",{ascending:true}).range(from,to)),
    supabase.from("wealth_rebalance_plans").select("id,title,status,portfolio_value,recommendations,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(5),
-   fetchAllPages<Cashflow>((from,to)=>supabase.from("wealth_cashflows").select("*").eq("user_id",user.id).order("flow_date",{ascending:false}).order("created_at",{ascending:false}).range(from,to)),
+   fetchAllPages<Cashflow>((from,to)=>supabase.from("wealth_cashflows").select("*").eq("user_id",user.id).order("flow_date",{ascending:false}).order("created_at",{ascending:false}).order("id",{ascending:false}).range(from,to)),
    fetchAllPages<CashflowReview>((from,to)=>supabase.from("wealth_cashflow_monthly_reviews").select("month_start,reviewed_at").eq("user_id",user.id).order("month_start",{ascending:false}).range(from,to)),
-   fetchAllPages<GoalAssetLink>((from,to)=>supabase.from("wealth_goal_asset_links").select("*").eq("user_id",user.id).order("created_at",{ascending:true}).range(from,to)),
-   fetchAllPages<GoalContribution>((from,to)=>supabase.from("wealth_goal_contributions").select("*").eq("user_id",user.id).order("contribution_date",{ascending:false}).order("created_at",{ascending:false}).range(from,to))
+   fetchAllPages<GoalAssetLink>((from,to)=>supabase.from("wealth_goal_asset_links").select("*").eq("user_id",user.id).order("created_at",{ascending:true}).order("id",{ascending:true}).range(from,to)),
+   fetchAllPages<GoalContribution>((from,to)=>supabase.from("wealth_goal_contributions").select("*").eq("user_id",user.id).order("contribution_date",{ascending:false}).order("created_at",{ascending:false}).order("id",{ascending:false}).range(from,to))
   ]);
   if(assetResult.error||txResult.error){
    setCoreReady(false);
