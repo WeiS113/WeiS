@@ -801,6 +801,7 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
    running=true;
    try{await refreshQuotes({silent:true,intradayOnly:true});}finally{running=false;}
   };
+  void tick();
   const timer=window.setInterval(()=>{void tick();},60_000);
   const onVisible=()=>{if(document.visibilityState==="visible")void tick();};
   document.addEventListener("visibilitychange",onVisible);
