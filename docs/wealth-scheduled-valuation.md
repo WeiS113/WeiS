@@ -48,7 +48,7 @@ Generate a secret locally, for example with `openssl rand -hex 32`, then add the
 
 ## Database migration
 
-Run `supabase/migrations/202612290001_wealth_market_region.sql` once in the Supabase SQL Editor after the Wealth core migration. It adds a per-asset market region and initializes existing assets conservatively from currency (domestic funds remain CN). The migration is idempotent and only fills rows whose region is still null; it does not overwrite a user's later region selection.
+Run `supabase/migrations/202612290001_wealth_market_region.sql` once in the Supabase SQL Editor after the Wealth core migration. It adds a per-asset market region and initializes existing assets conservatively from currency (CNY-denominated domestic funds remain CN). The migration is idempotent and only fills rows whose region is still null; it does not overwrite a user's later region selection.
 
 ## What each market run does
 
