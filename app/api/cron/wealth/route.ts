@@ -137,7 +137,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Market run requires a valid region and assetType." }, { status: 400 });
   const marketRegion = isMarketRun ? rawRegion as MarketRegion : null;
   const requestedTypes = isMarketRun ? rawAssetTypes!.split(",").map(value => value.trim()) : [];
-  if (isMarketRun && (!requestedTypes.length || requestedTypes.some(value => !["fund","stock","etf"].includes(value))))
+  if (isMarketRun && (!requestedTypes.length || requestedTypes.some(value => !["fund","stock","etf","overseas"].includes(value))))
     return NextResponse.json({ error: "assetType must contain fund, stock, or etf." }, { status: 400 });
   const errors: { asset_id: string; name: string; error: string }[] = [];
   let updated = 0, unchanged = 0, snapshotCount = 0;
@@ -254,7 +254,7 @@ export async function GET(request: NextRequest) {
       const a=p.asset;
       if (p.quantity <= 0 || !a.price_as_of) return false;
       const age = (Date.now()-new Date(a.price_as_of).getTime())/86400000;
-      const threshold = a.ticker && ["fund","stock","etf"].includes(a.asset_type) ? 7 : 30;
+      const threshold = a.ticker && ["fund","stock","etf","overseas"].includes(a.asset_type) ? 7 : 30;
       return !Number.isFinite(age) || age > threshold;
     });
     const dataStatus = hasMissing ? "partial" : hasStale ? "stale" : "complete";
