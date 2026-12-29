@@ -8,7 +8,7 @@
 4. 执行 `supabase/migrations/202612110002_wealth_external_cashflows.sql`，启用外部资金转入/转出交易类型。
 5. 执行 `supabase/migrations/202612110003_wealth_job_runs.sql`，启用后台估值任务日志。
 6. 执行 `supabase/migrations/202612290001_wealth_market_region.sql`，为每项资产增加行情/净值发布地区，并按币种为旧资产设置初始地区。
-6. 确认 `wealth_assets`、`wealth_transactions`、`wealth_price_history`、`wealth_daily_snapshots` 等核心表已创建并启用 RLS。每条资产数据均以 `auth.uid() = user_id` 限制读写。
+7. 确认 `wealth_assets`、`wealth_transactions`、`wealth_price_history`、`wealth_daily_snapshots` 等核心表已创建并启用 RLS。每条资产数据均以 `auth.uid() = user_id` 限制读写。
 
 没有执行迁移前，页面会明确提示账本未初始化，不会把数据写入浏览器临时冒充云端资产。
 
