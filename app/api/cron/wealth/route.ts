@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { calculateAssetPosition } from "../../../../lib/wealth-calculations";
-import { isMarketRegion, marketLocalDate, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
+import { getOpenMarketRegions, isMarketRegion, isMarketTradingNow, marketLocalDate, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +27,7 @@ const asIso = (v: unknown): string | null => {
   if (v === null || v === undefined || v === "") return null;
   const raw = String(v);
   if (/^20\d{2}-\d{2}-\d{2}$/.test(raw)) return new Date(raw + "T16:00:00+08:00").toISOString();
+  if (/^20\d{2}-\d{2}-\d{2} \d{2}:\d{2}$/.test(raw)) return new Date(raw.replace(" ","T") + ":00+08:00").toISOString();
   if (/^\d{12,14}$/.test(raw)) {
     const normalized = raw.length === 12 ? raw + "00" : raw;
     return new Date(normalized.slice(0,4)+"-"+normalized.slice(4,6)+"-"+normalized.slice(6,8)+"T"+normalized.slice(8,10)+":"+normalized.slice(10,12)+":00+08:00").toISOString();
@@ -54,8 +55,11 @@ async function getQuote(asset: Asset): Promise<Quote> {
 
   if (region !== "CN") {
     if (!/^[A-Za-z0-9.^=_-]{1,32}$/.test(code)) throw new Error("请填写 Yahoo Finance 可识别的市场代码");
+    const intraday = asset.asset_type !== "fund" && isMarketTradingNow(region);
+    const interval = intraday ? "1m" : "1d";
+    const range = intraday ? "1d" : "10d";
     const payload = await fetchJson(
-      "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(code) + "?range=10d&interval=1d",
+      "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(code) + "?range=" + range + "&interval=" + interval + "&includePrePost=false",
       { "User-Agent": "Mozilla/5.0", "Accept": "application/json" }
     );
     const chart = payload?.chart?.result?.[0];
@@ -66,13 +70,18 @@ async function getQuote(asset: Asset): Promise<Quote> {
     for (let index = Math.min(timestamps.length, closes.length) - 1; index >= 0; index--) {
       if (Number.isFinite(Number(timestamps[index])) && num(closes[index]) !== null && num(closes[index])! > 0) { lastIndex = index; break; }
     }
-    const price = num(meta?.regularMarketPrice) ?? (lastIndex >= 0 ? num(closes[lastIndex]) : null);
-    const timestamp = num(meta?.regularMarketTime) ?? (lastIndex >= 0 ? num(timestamps[lastIndex]) : null);
-    if (price === null || price <= 0 || timestamp === null) throw new Error("行情源没有返回有效的收盘价/公布净值及时间");
+    const barPrice = lastIndex >= 0 ? num(closes[lastIndex]) : null;
+    const barTime = lastIndex >= 0 ? num(timestamps[lastIndex]) : null;
+    const metaPrice = num(meta?.regularMarketPrice);
+    const metaTime = num(meta?.regularMarketTime);
+    const useMeta = metaPrice !== null && metaPrice > 0 && metaTime !== null && (barTime === null || metaTime >= barTime);
+    const price = useMeta ? metaPrice : barPrice;
+    const timestamp = useMeta ? metaTime : barTime;
+    if (price === null || price <= 0 || timestamp === null) throw new Error("行情源没有返回有效的盘中报价/收盘价时间");
     return {
       price,
       time: new Date(timestamp * 1000).toISOString(),
-      source: "Yahoo Finance·" + region + (asset.asset_type === "fund" ? " 最新公布净值" : " 日线行情"),
+      source: "Yahoo Finance·" + region + (intraday ? " 1分钟盘中行情（实时性取决于交易所数据权限）" : " 最新日线行情"),
       name: String(meta?.longName || meta?.shortName || meta?.symbol || code)
     };
   }
@@ -80,6 +89,32 @@ async function getQuote(asset: Asset): Promise<Quote> {
   if (!/^\d{6}$/.test(code)) throw new Error("中国内地代码须为六位数字");
   const headers = { "User-Agent": "Mozilla/5.0", Referer: "https://fund.eastmoney.com/" };
   if (asset.asset_type === "fund") {
+    if (isMarketTradingNow("CN")) {
+      const fields = "FCODE,SHORTNAME,GSZZL,GZTIME,GSZ,NAV,PDATE";
+      const endpoints = [
+        "https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast?FCODES="+code+"&FIELDS="+fields,
+        "https://fundcomapi.eastmoney.com/mm/newCore/FundValuationLast?FCODES="+code+"&FIELDS="+fields
+      ];
+      for (const endpoint of endpoints) {
+        try {
+          const payload = await fetchJson(endpoint, headers);
+          const rawRows = payload?.Datas ?? payload?.Data ?? payload?.data ?? [];
+          const nestedRows = rawRows?.Datas ?? rawRows?.Data ?? rawRows?.data ?? rawRows?.List ?? rawRows?.list;
+          const rows = Array.isArray(nestedRows) ? nestedRows : Array.isArray(rawRows) ? rawRows : rawRows ? [rawRows] : [];
+          const item = rows.find((row: Record<string, unknown>) => String(row.FCODE ?? row.fundcode ?? "") === code) ?? rows[0];
+          const estimate = num(item?.GSZ ?? item?.gsz);
+          const estimateTime = asIso(item?.GZTIME ?? item?.gztime);
+          if (estimate !== null && estimate > 0 && estimateTime && String(item?.FCODE ?? item?.fundcode ?? code) === code) {
+            return {
+              price: estimate,
+              time: estimateTime,
+              source: "天天基金·盘中估算净值（非基金公司正式净值）",
+              name: String(item.SHORTNAME ?? item.name ?? code)
+            };
+          }
+        } catch { /* try the alternate estimate endpoint */ }
+      }
+    }
     const url = "https://fundmobapi.eastmoney.com/FundMNewApi/FundMNDetailInformation?FCODE="+code+"&deviceid=weis&plat=Iphone&product=EFund&version=6.5.5";
     try {
       const payload = await fetchJson(url, headers);
@@ -132,13 +167,15 @@ export async function GET(request: NextRequest) {
   const runDate = today();
   const rawRegion = request.nextUrl.searchParams.get("region");
   const rawAssetTypes = request.nextUrl.searchParams.get("assetType");
-  const isMarketRun = rawRegion !== null || rawAssetTypes !== null;
-  if (isMarketRun && (!isMarketRegion(rawRegion) || !rawAssetTypes))
+  const intradayRun = request.nextUrl.searchParams.get("mode") === "intraday";
+  const isMarketRun = intradayRun || rawRegion !== null || rawAssetTypes !== null;
+  if (!intradayRun && isMarketRun && (!isMarketRegion(rawRegion) || !rawAssetTypes))
     return NextResponse.json({ error: "Market run requires a valid region and assetType." }, { status: 400 });
-  const marketRegion = isMarketRun ? rawRegion as MarketRegion : null;
-  const requestedTypes = isMarketRun ? rawAssetTypes!.split(",").map(value => value.trim()) : [];
+  const marketRegion = !intradayRun && isMarketRun ? rawRegion as MarketRegion : null;
+  const requestedTypes = intradayRun ? ["fund","stock","etf","overseas"] : isMarketRun ? rawAssetTypes!.split(",").map(value => value.trim()) : [];
   if (isMarketRun && (!requestedTypes.length || requestedTypes.some(value => !["fund","stock","etf","overseas"].includes(value))))
-    return NextResponse.json({ error: "assetType must contain fund, stock, or etf." }, { status: 400 });
+    return NextResponse.json({ error: "assetType must contain fund, stock, etf, or overseas." }, { status: 400 });
+  const openMarkets = intradayRun ? getOpenMarketRegions() : [];
   const errors: { asset_id: string; name: string; error: string }[] = [];
   let updated = 0, unchanged = 0, snapshotCount = 0;
   const assets: Asset[] = [];
@@ -154,7 +191,8 @@ export async function GET(request: NextRequest) {
     if (rows.length < pageSize) break;
   }
   const marketAssets = isMarketRun
-    ? assets.filter(a => a.ticker && a.market_region === marketRegion && requestedTypes.includes(a.asset_type))
+    ? assets.filter(a => a.ticker && requestedTypes.includes(a.asset_type)
+      && (intradayRun ? openMarkets.includes(a.market_region) && (a.asset_type !== "fund" || a.market_region === "CN") : a.market_region === marketRegion))
     : [];
   const quoteResults = await mapLimit(marketAssets, 5, async asset => {
     try { return { asset, quote: await getQuote(asset), error: null as string|null }; }
@@ -198,7 +236,9 @@ export async function GET(request: NextRequest) {
   if (isMarketRun) {
     const summary = {
       run_date: runDate,
-      market_region: marketRegion,
+      market_region: intradayRun ? "MULTI" : marketRegion,
+      active_markets: intradayRun ? openMarkets : (marketRegion ? [marketRegion] : []),
+      run_mode: intradayRun ? "intraday" : "market-close",
       asset_types: requestedTypes,
       total_assets: assets.length,
       quote_targets: marketAssets.length,
