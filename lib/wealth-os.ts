@@ -76,3 +76,70 @@ export function portfolioHealth(input: { cash: number; monthlyExpenses: number; 
   if (input.allocationDrift > 10) reasons.push("组合偏离目标配置超过 10 个百分点");
   return { label: reasons.length >= 2 ? "需要优先处理" : reasons.length ? "有待改善" : "运行平稳", level: reasons.length >= 2 ? "risk" : reasons.length ? "watch" : "good", reasons };
 }
+
+
+export type NewMoneyAllocationRow = {
+  key: AllocationClass;
+  label: string;
+  currentWeight: number;
+  targetWeight: number;
+  shortfall: number;
+  monthlyAmount: number;
+};
+export type NewMoneyAllocationPlan = {
+  monthlyBudget: number;
+  totalGap: number;
+  allocated: number;
+  unallocated: number;
+  rows: NewMoneyAllocationRow[];
+};
+
+/**
+ * Allocate only new monthly money to underweight asset classes.
+ * It never sells overweight positions; any budget above all remaining gaps stays unallocated.
+ * Amounts are rounded to cents with deterministic largest-remainder allocation.
+ */
+export function buildNewMoneyAllocationPlan(
+  allocation: AllocationRow[],
+  monthlyBudget: number
+): NewMoneyAllocationPlan {
+  const budget = Math.round(Math.max(0, Number.isFinite(monthlyBudget) ? monthlyBudget : 0) * 100) / 100;
+  const underweight = allocation
+    .filter(row => Number.isFinite(row.difference) && row.difference > 0.005)
+    .map(row => ({ row, gap: Math.max(0, row.difference) }));
+  const totalGap = Math.round(underweight.reduce((sum, item) => sum + item.gap, 0) * 100) / 100;
+  const deployable = Math.min(budget, totalGap);
+  if (deployable <= 0 || totalGap <= 0) {
+    return { monthlyBudget: budget, totalGap, allocated: 0, unallocated: budget, rows: [] };
+  }
+
+  const exact = underweight.map(item => {
+    const raw = deployable * item.gap / totalGap;
+    const cents = Math.floor(raw * 100 + 1e-9);
+    return { ...item, cents, remainder: raw * 100 - cents };
+  });
+  let remainingCents = Math.max(0, Math.round(deployable * 100) - exact.reduce((sum, item) => sum + item.cents, 0));
+  const order = [...exact].sort((a, b) => b.remainder - a.remainder || a.row.key.localeCompare(b.row.key));
+  for (const item of order) {
+    if (remainingCents <= 0) break;
+    const cap = Math.floor(item.gap * 100 + 1e-8);
+    if (item.cents < cap) { item.cents += 1; remainingCents -= 1; }
+  }
+
+  const rows = exact.map(item => ({
+    key: item.row.key,
+    label: item.row.label,
+    currentWeight: item.row.currentWeight,
+    targetWeight: item.row.targetWeight,
+    shortfall: Math.round(item.gap * 100) / 100,
+    monthlyAmount: item.cents / 100
+  })).filter(row => row.monthlyAmount > 0).sort((a, b) => b.monthlyAmount - a.monthlyAmount);
+  const allocated = Math.round(rows.reduce((sum, row) => sum + row.monthlyAmount, 0) * 100) / 100;
+  return {
+    monthlyBudget: budget,
+    totalGap,
+    allocated,
+    unallocated: Math.round(Math.max(0, budget - allocated) * 100) / 100,
+    rows
+  };
+}
