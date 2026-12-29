@@ -740,7 +740,7 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
   finally{setLegacyImporting(false);}
  }
  async function refreshQuotes() {
-  const targets=activeAssets.filter((asset)=>asset.ticker&&["fund","stock","etf"].includes(asset.asset_type));
+  const targets=activeAssets.filter((asset)=>asset.ticker&&["fund","stock","etf","overseas"].includes(asset.asset_type));
   if(!targets.length){setMessage("目前没有填写代码的基金、股票或 ETF。");return;}
   setRefreshing(true);let updated=0,failed=0,unchanged=0;
   for(let index=0;index<targets.length;index+=5){
