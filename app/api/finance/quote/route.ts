@@ -70,8 +70,8 @@ export async function GET(request: NextRequest) {
         price,
         change: null,
         time: new Date(timestamp * 1000).toISOString(),
-        source: "Yahoo Finance·" + region + (interval === "1m" ? " 1分钟盘中行情（实时性取决于交易所数据权限）" : " 最新日线行情"),
-        valuation_type: interval === "1m" ? "intraday" : "close"
+        source: "Yahoo Finance·" + region + (interval === "1m" ? " 1分钟盘中行情（实时性取决于交易所数据权限）" : kind === "fund" ? " 最新公布净值" : " 最新日线行情"),
+        valuation_type: interval === "1m" ? "intraday" : kind === "fund" ? "official_nav" : "close"
       };
     } else if (kind === "fund") {
       const headers = { "User-Agent": "Mozilla/5.0", Referer: "https://fund.eastmoney.com/" };
