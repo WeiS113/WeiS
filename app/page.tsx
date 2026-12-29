@@ -87,7 +87,7 @@ export default function Home() {
             YOUR PERSONAL SPACE
           </p>
           <h1 className="text-5xl font-semibold tracking-tight sm:text-6xl">
-            WeiS
+            WeiS（未石）
           </h1>
           <p className="mt-5 text-sm text-slate-500">
             Plan your days. Capture your life.
