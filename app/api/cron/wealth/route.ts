@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { calculateAssetPosition } from "../../../../lib/wealth-calculations";
+import { getMarketSchedule, isMarketRegion, marketLocalDate, type MarketRegion } from "../../../../lib/wealth-market-scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,7 +9,7 @@ export const maxDuration = 60;
 
 type Asset = {
   id: string; user_id: string; name: string; asset_type: string;
-  ticker: string | null; currency: string; fx_to_cny: number;
+  ticker: string | null; market_region: MarketRegion; currency: string; fx_to_cny: number;
   current_price: number; price_source: string; price_as_of: string | null;
 };
 type Tx = {
@@ -48,7 +49,35 @@ const fetchJson = async (url: string, headers: Record<string,string> = {}) => {
 };
 async function getQuote(asset: Asset): Promise<Quote> {
   const code = (asset.ticker ?? "").trim();
-  if (!/^\d{6}$/.test(code)) throw new Error("代码格式不正确，当前仅支持六位数字代码");
+  const region = isMarketRegion(asset.market_region) ? asset.market_region : "CN";
+  if (!code) throw new Error("未填写行情代码");
+
+  if (region !== "CN") {
+    if (!/^[A-Za-z0-9.^=_-]{1,32}$/.test(code)) throw new Error("请填写 Yahoo Finance 可识别的市场代码");
+    const payload = await fetchJson(
+      "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(code) + "?range=10d&interval=1d",
+      { "User-Agent": "Mozilla/5.0", "Accept": "application/json" }
+    );
+    const chart = payload?.chart?.result?.[0];
+    const meta = chart?.meta;
+    const timestamps = Array.isArray(chart?.timestamp) ? chart.timestamp as number[] : [];
+    const closes = chart?.indicators?.quote?.[0]?.close ?? [];
+    let lastIndex = -1;
+    for (let index = Math.min(timestamps.length, closes.length) - 1; index >= 0; index--) {
+      if (Number.isFinite(Number(timestamps[index])) && num(closes[index]) !== null && num(closes[index])! > 0) { lastIndex = index; break; }
+    }
+    const price = num(meta?.regularMarketPrice) ?? (lastIndex >= 0 ? num(closes[lastIndex]) : null);
+    const timestamp = num(meta?.regularMarketTime) ?? (lastIndex >= 0 ? num(timestamps[lastIndex]) : null);
+    if (price === null || price <= 0 || timestamp === null) throw new Error("行情源没有返回有效的收盘价/公布净值及时间");
+    return {
+      price,
+      time: new Date(timestamp * 1000).toISOString(),
+      source: "Yahoo Finance·" + region + (asset.asset_type === "fund" ? " 最新公布净值" : " 日线行情"),
+      name: String(meta?.longName || meta?.shortName || meta?.symbol || code)
+    };
+  }
+
+  if (!/^\d{6}$/.test(code)) throw new Error("中国内地代码须为六位数字");
   const headers = { "User-Agent": "Mozilla/5.0", Referer: "https://fund.eastmoney.com/" };
   if (asset.asset_type === "fund") {
     const url = "https://fundmobapi.eastmoney.com/FundMNewApi/FundMNDetailInformation?FCODE="+code+"&deviceid=weis&plat=Iphone&product=EFund&version=6.5.5";
@@ -81,13 +110,11 @@ async function getQuote(asset: Asset): Promise<Quote> {
   const payload = await fetchJson(url, { "User-Agent": "Mozilla/5.0", Referer: "https://quote.eastmoney.com/" });
   const data = payload?.data;
   const price = num(data?.f43);
-  if (String(data?.f57 ?? "") !== code || price === null || price <= 0)
-    throw new Error("未取得有效股票/ETF 报价");
+  if (String(data?.f57 ?? "") !== code || price === null || price <= 0) throw new Error("未取得有效股票/ETF 报价");
   const rawTime = String(data?.f86 ?? "");
-  let time: string | null = null;
-  if (/^\d{10}$/.test(rawTime)) time = new Date(Number(rawTime)*1000).toISOString();
-  else time = asIso(rawTime);
-  return { price, time, source: "东方财富行情（可能延迟）", name: String(data?.f58 ?? code) };
+  const time = /^\d{10}$/.test(rawTime) ? new Date(Number(rawTime)*1000).toISOString() : asIso(rawTime);
+  if (!time) throw new Error("境内行情源没有返回有效时间戳");
+  return { price, time, source: "东方财富·境内行情（可能延迟）", name: String(data?.f58 ?? code) };
 }
 
 export async function GET(request: NextRequest) {
@@ -103,13 +130,22 @@ export async function GET(request: NextRequest) {
   const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const startedAt = new Date().toISOString();
   const runDate = today();
+  const rawRegion = request.nextUrl.searchParams.get("region");
+  const rawAssetTypes = request.nextUrl.searchParams.get("assetType");
+  const isMarketRun = rawRegion !== null || rawAssetTypes !== null;
+  if (isMarketRun && (!isMarketRegion(rawRegion) || !rawAssetTypes))
+    return NextResponse.json({ error: "Market run requires a valid region and assetType." }, { status: 400 });
+  const marketRegion = isMarketRun ? rawRegion as MarketRegion : null;
+  const requestedTypes = isMarketRun ? rawAssetTypes!.split(",").map(value => value.trim()) : [];
+  if (isMarketRun && (!requestedTypes.length || requestedTypes.some(value => !["fund","stock","etf"].includes(value))))
+    return NextResponse.json({ error: "assetType must contain fund, stock, or etf." }, { status: 400 });
   const errors: { asset_id: string; name: string; error: string }[] = [];
   let updated = 0, unchanged = 0, snapshotCount = 0;
   const assets: Asset[] = [];
   const pageSize = 500;
   for (let offset = 0; offset < 1000000; offset += pageSize) {
     const page = await supabase.from("wealth_assets")
-      .select("id,user_id,name,asset_type,ticker,currency,fx_to_cny,current_price,price_source,price_as_of")
+      .select("id,user_id,name,asset_type,ticker,market_region,currency,fx_to_cny,current_price,price_source,price_as_of")
       .eq("archived", false).order("id", { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (page.error) return NextResponse.json({ error: page.error.message }, { status: 500 });
@@ -117,7 +153,9 @@ export async function GET(request: NextRequest) {
     assets.push(...rows);
     if (rows.length < pageSize) break;
   }
-  const marketAssets = assets.filter(a => a.ticker && ["fund","stock","etf"].includes(a.asset_type));
+  const marketAssets = isMarketRun
+    ? assets.filter(a => a.ticker && a.market_region === marketRegion && requestedTypes.includes(a.asset_type))
+    : [];
   const quoteResults = await mapLimit(marketAssets, 5, async asset => {
     try { return { asset, quote: await getQuote(asset), error: null as string|null }; }
     catch (e) { return { asset, quote: null, error: e instanceof Error ? e.message : "报价失败" }; }
@@ -128,6 +166,16 @@ export async function GET(request: NextRequest) {
       unchanged++; continue;
     }
     const quote = result.quote;
+    if (!quote.time || !Number.isFinite(new Date(quote.time).getTime())) {
+      errors.push({ asset_id: result.asset.id, name: result.asset.name, error: "行情源未返回有效报价时间，拒绝写入" });
+      unchanged++; continue;
+    }
+    const incomingTime = new Date(quote.time).getTime();
+    const existingTime = result.asset.price_as_of ? new Date(result.asset.price_as_of).getTime() : NaN;
+    if (Number.isFinite(existingTime) && (incomingTime < existingTime || (incomingTime === existingTime && Number(result.asset.current_price) === quote.price))) {
+      unchanged++;
+      continue;
+    }
     const { error: updateError } = await supabase.from("wealth_assets").update({
       current_price: quote.price, price_source: quote.source, price_as_of: quote.time, updated_at: new Date().toISOString()
     }).eq("id", result.asset.id).eq("user_id", result.asset.user_id);
@@ -139,12 +187,43 @@ export async function GET(request: NextRequest) {
     result.asset.price_source = quote.source;
     result.asset.price_as_of = quote.time;
     const { error: historyError } = await supabase.from("wealth_price_history").upsert({
-      user_id: result.asset.user_id, asset_id: result.asset.id, price_date: runDate,
+      user_id: result.asset.user_id, asset_id: result.asset.id, price_date: marketLocalDate(quote.time, marketRegion || "CN"),
       price: quote.price, currency: result.asset.currency || "CNY",
       fx_to_cny: Number(result.asset.fx_to_cny)||1, source: quote.source
     }, { onConflict: "asset_id,price_date,source" });
     if (historyError) errors.push({ asset_id: result.asset.id, name: result.asset.name, error: "价格历史写入失败："+historyError.message });
     updated++;
+  }
+
+  if (isMarketRun) {
+    const summary = {
+      run_date: runDate,
+      market_region: marketRegion,
+      asset_types: requestedTypes,
+      total_assets: assets.length,
+      quote_targets: marketAssets.length,
+      updated,
+      unchanged,
+      snapshots: 0,
+      errors: errors.length
+    };
+    const completedAt = new Date().toISOString();
+    const { error: logError } = await supabase.from("wealth_job_runs").insert({
+      run_date: runDate,
+      started_at: startedAt,
+      completed_at: completedAt,
+      status: errors.length === 0 ? "success" : updated > 0 ? "partial" : "failed",
+      summary,
+      errors
+    });
+    return NextResponse.json({
+      ok: errors.length === 0,
+      status: errors.length === 0 ? "success" : updated > 0 ? "partial" : "failed",
+      ...summary,
+      log_saved: !logError,
+      log_error: logError?.message ?? null,
+      details: errors
+    }, { status: errors.length > 0 && updated === 0 ? 502 : 200 });
   }
 
   const userIds = [...new Set(assets.map(a => a.user_id))];
@@ -183,7 +262,7 @@ export async function GET(request: NextRequest) {
       user_id:userId, snapshot_date:runDate, total_assets:totalAssets, liabilities, net_worth:totalAssets-liabilities,
       total_cost:totalCost, unrealized_pnl:unrealized, realized_pnl:realized,
       cash_balance:positions.filter(p=>p.asset.asset_type==="cash").reduce((s,p)=>s+p.marketValue,0),
-      holdings:positions.map(p=>({asset_id:p.asset.id,name:p.asset.name,type:p.asset.asset_type,quantity:p.quantity,price:p.asset.current_price,currency:p.asset.currency,fx_to_cny:p.asset.fx_to_cny,market_value:p.marketValue,cost:p.cost})),
+      holdings:positions.map(p=>({asset_id:p.asset.id,name:p.asset.name,type:p.asset.asset_type,market_region:p.asset.market_region,quantity:p.quantity,price:p.asset.current_price,currency:p.asset.currency,fx_to_cny:p.asset.fx_to_cny,market_value:p.marketValue,cost:p.cost})),
       data_status:dataStatus, created_at:new Date().toISOString()
     };
     const { error: snapshotError } = await supabase.from("wealth_daily_snapshots").upsert(snapshot,{onConflict:"user_id,snapshot_date"});
