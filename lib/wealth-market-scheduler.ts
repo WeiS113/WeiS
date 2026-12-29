@@ -57,6 +57,37 @@ export function marketLocalDate(timestamp: string | number | Date, region: Marke
   return part("year") + "-" + part("month") + "-" + part("day");
 }
 
+const MARKET_SESSIONS: Record<MarketRegion, readonly (readonly [number, number])[]> = {
+  CN: [[570, 690], [780, 900]],
+  HK: [[570, 720], [780, 970]],
+  JP: [[540, 690], [750, 930]],
+  SG: [[540, 720], [780, 1020]],
+  UK: [[480, 990]],
+  EU: [[540, 1050]],
+  US: [[570, 960]]
+};
+
+export function isMarketTradingNow(region: MarketRegion, timestamp: string | number | Date = new Date()): boolean {
+  const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return false;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: getMarketSchedule(region).timezone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+  const weekday = part("weekday");
+  if (weekday === "Sat" || weekday === "Sun") return false;
+  const minute = Number(part("hour")) * 60 + Number(part("minute"));
+  return MARKET_SESSIONS[region].some(([start, end]) => minute >= start && minute < end);
+}
+
+export function getOpenMarketRegions(timestamp: string | number | Date = new Date()): MarketRegion[] {
+  return MARKET_SCHEDULES.filter(item => isMarketTradingNow(item.region, timestamp)).map(item => item.region);
+}
+
 export function formatMarketTime(timestamp: string | null, region: MarketRegion): string {
   if (!timestamp) return "尚无报价";
   const date = new Date(timestamp);
@@ -67,6 +98,7 @@ export function formatMarketTime(timestamp: string | null, region: MarketRegion)
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hour12: false
   }).format(date);
 }
