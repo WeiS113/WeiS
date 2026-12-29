@@ -8,7 +8,7 @@ import WealthAnalytics from "./WealthAnalytics";
 import WealthDataQuality from "./WealthDataQuality";
 import WealthAutomationStatus from "./WealthAutomationStatus";
 import { calculateAssetPosition } from "../lib/wealth-calculations";
-import { formatMarketTime, inferMarketRegionFromCurrency, marketLocalDate, MARKET_SCHEDULES, type MarketRegion } from "../lib/wealth-market-scheduler";
+import { formatMarketTime, inferMarketRegionFromCurrency, isMarketTradingNow, marketLocalDate, MARKET_SCHEDULES, type MarketRegion } from "../lib/wealth-market-scheduler";
 import { calculateConcentration, calculateStressTest, STRESS_SCENARIOS, type StressShockSet } from "../lib/wealth-risk";
 import { buildGoalFundingPlan } from "../lib/wealth-goals";
 import { buildGoalAssetFunding } from "../lib/wealth-goal-assets";
@@ -36,7 +36,7 @@ type GoalContribution = { id:string; user_id:string; goal_id:string; flow_type:"
 type GoalAssetLink = { id:string; user_id:string; goal_id:string; asset_id:string; allocation_pct:number; created_at?:string; updated_at?:string };
 type SavedPlan = { id:string; title:string; status:string; portfolio_value:number; recommendations:any[]; created_at:string };
 type SearchResult = { code:string; name:string; kind:"stock"|"fund" };
-type Quote = { code:string; name:string; kind:"stock"|"fund"; price:number|null; change:number|null; time:string|null; source:string };
+type Quote = { code:string; name:string; kind:"stock"|"fund"; price:number|null; change:number|null; time:string|null; source:string; valuation_type?:"intraday"|"estimated_nav"|"official_nav"|"close" };
 type HistoryPoint = { date:string; close:number };
 const today = () => new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Shanghai"});
 const num = (value:unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -739,17 +739,27 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
   }catch(error){setMessage(error instanceof Error?"旧版持仓迁移失败："+error.message:"旧版持仓迁移失败，请重试。");}
   finally{setLegacyImporting(false);}
  }
- async function refreshQuotes() {
-  const targets=activeAssets.filter((asset)=>asset.ticker&&["fund","stock","etf","overseas"].includes(asset.asset_type));
-  if(!targets.length){setMessage("目前没有填写代码的基金、股票或 ETF。");return;}
-  setRefreshing(true);let updated=0,failed=0,unchanged=0;
+ const refreshQuotes=useCallback(async(options:{silent?:boolean;intradayOnly?:boolean}={})=>{
+  const silent=options.silent===true;
+  const intradayOnly=options.intradayOnly===true;
+  const targets=assets.filter((asset)=>!asset.archived&&asset.ticker&&["fund","stock","etf","overseas"].includes(asset.asset_type)).filter((asset)=>{
+   if(!intradayOnly)return true;
+   const region=asset.market_region||"CN";
+   return isMarketTradingNow(region)&&((asset.asset_type!=="fund")||region==="CN");
+  });
+  if(!targets.length){if(!silent)setMessage("当前没有处于交易时段且支持盘中估值的资产。");return;}
+  if(!silent)setRefreshing(true);
+  let updated=0,failed=0,unchanged=0;
+  const changed=new Map<string,{price:number;source:string;time:string}>();
   for(let index=0;index<targets.length;index+=5){
    const batch=targets.slice(index,index+5);
    const results=await Promise.all(batch.map(async(asset)=>{
     try{
      const kind=asset.asset_type==="fund"?"fund":"stock";
      const region=asset.market_region||"CN";
-     const response=await fetch("/api/finance/quote?kind="+kind+"&region="+region+"&code="+encodeURIComponent(asset.ticker!),{cache:"no-store"});
+     const intraday=isMarketTradingNow(region)&&((asset.asset_type!=="fund")||region==="CN");
+     const query="kind="+kind+"&region="+region+"&mode="+(intraday?"intraday":"latest")+"&code="+encodeURIComponent(asset.ticker!);
+     const response=await fetch("/api/finance/quote?"+query,{cache:"no-store"});
      if(!response.ok)return null;
      const quote=await response.json() as Quote;
      if(quote.code!==asset.ticker||!Number.isFinite(Number(quote.price))||Number(quote.price)<=0)return null;
@@ -765,14 +775,37 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
     if(Number.isFinite(storedTime)&&(incomingTime<storedTime||(incomingTime===storedTime&&Number(result.asset.current_price)===Number(result.quote.price)))){unchanged++;continue;}
     const {error}=await supabase.from("wealth_assets").update({current_price:Number(result.quote.price),price_source:result.quote.source,price_as_of:result.asOf,updated_at:new Date().toISOString()}).eq("id",result.asset.id).eq("user_id",userId);
     if(error){failed++;continue;}
-    if(result.asOf){
-     await supabase.from("wealth_price_history").upsert({user_id:userId,asset_id:result.asset.id,price_date:marketLocalDate(result.asOf,result.asset.market_region||"CN"),price:Number(result.quote.price),currency:result.asset.currency,fx_to_cny:result.asset.fx_to_cny,source:result.quote.source},{onConflict:"asset_id,price_date,source"});
-    }
+    changed.set(result.asset.id,{price:Number(result.quote.price),source:result.quote.source,time:result.asOf!});
     updated++;
    }
   }
-  setRefreshing(false);setMessage("行情刷新完成："+updated+" 项更新，"+unchanged+" 项数据未变化/时间较旧，"+failed+" 项失败。旧报价不会覆盖新估值。");await load();
- }
+  if(changed.size){
+   setAssets(current=>current.map(asset=>{
+    const quote=changed.get(asset.id);
+    return quote?{...asset,current_price:quote.price,price_source:quote.source,price_as_of:quote.time}:asset;
+   }));
+  }
+  if(!silent){
+   setRefreshing(false);
+   setMessage("行情刷新完成："+updated+" 项更新，"+unchanged+" 项数据未变化/时间较旧，"+failed+" 项失败。盘中估算与正式净值已区分显示。");
+  }
+ },[assets,userId]);
+
+ useEffect(()=>{
+  if(!userId||loading)return;
+  let running=false;
+  const tick=async()=>{
+   if(running||document.visibilityState!=="visible")return;
+   const hasOpenMarket=assets.some(asset=>!asset.archived&&asset.ticker&&["fund","stock","etf","overseas"].includes(asset.asset_type)&&isMarketTradingNow(asset.market_region||"CN")&&(asset.asset_type!=="fund"||(asset.market_region||"CN")==="CN"));
+   if(!hasOpenMarket)return;
+   running=true;
+   try{await refreshQuotes({silent:true,intradayOnly:true});}finally{running=false;}
+  };
+  const timer=window.setInterval(()=>{void tick();},60_000);
+  const onVisible=()=>{if(document.visibilityState==="visible")void tick();};
+  document.addEventListener("visibilitychange",onVisible);
+  return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible);};
+ },[assets,loading,refreshQuotes,userId]);
  async function searchMarket() {
   const query=searchQuery.trim();
   if(query.length<2){setResearchError("请输入至少两个字符的名称或代码。");return;}
@@ -846,7 +879,7 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
    <div className="min-w-0 flex-1">
     <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/90 px-4 py-4 backdrop-blur-xl sm:px-7">
      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold tracking-[.2em] text-indigo-500">WEIS · PERSONAL WEALTH OS</p><h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-950">{viewTitle}</h1><p className="mt-1 text-[11px] text-slate-400">以真实账本为基础的资产配置、财务规划与投资执行辅助</p></div>
-      <div className="flex flex-wrap gap-2"><button className={button+" border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={()=>{setView("assets");setShowAssetForm(true);}}>＋ 添加资产</button><button className={button+" bg-indigo-600 text-white hover:bg-indigo-700"} onClick={()=>{setView("ledger");openTransaction();}}>＋ 记交易</button><button className={button+" border border-slate-200 bg-white text-slate-700"} disabled={!cashflowReady} onClick={()=>{setView("cashflow");setShowCashflowForm(true);}}>＋ 记收支</button><button className={button+" border border-slate-200 bg-white text-slate-700"} disabled={refreshing} onClick={()=>void refreshQuotes()}>{refreshing?"更新中…":"刷新行情"}</button></div>
+      <div className="flex flex-wrap gap-2"><button className={button+" border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"} onClick={()=>{setView("assets");setShowAssetForm(true);}}>＋ 添加资产</button><button className={button+" bg-indigo-600 text-white hover:bg-indigo-700"} onClick={()=>{setView("ledger");openTransaction();}}>＋ 记交易</button><button className={button+" border border-slate-200 bg-white text-slate-700"} disabled={!cashflowReady} onClick={()=>{setView("cashflow");setShowCashflowForm(true);}}>＋ 记收支</button><button className={button+" border border-slate-200 bg-white text-slate-700"} disabled={refreshing} onClick={()=>void refreshQuotes()}>{refreshing?"更新中…":"刷新行情"}</button><span className="self-center text-[10px] text-slate-400">交易时段每 60 秒自动刷新</span></div>
      </div>
      <nav className="mt-4 flex gap-1 overflow-x-auto lg:hidden">{navItems.map((item)=><button key={item.id} onClick={()=>setView(item.id)} className={"whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold "+(view===item.id?"bg-indigo-600 text-white":"bg-slate-100 text-slate-600")}>{item.label}</button>)}</nav>
     </header>
@@ -1026,7 +1059,7 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
      </div>}
 
      {view==="assets"&&<div className="space-y-5">
-      <section className={card}><SectionTitle eyebrow="ASSET REGISTER" title="资产与账户" description="一个账户对应一种资产或持仓；选择行情/净值所属市场后，系统按当地时区和资产类型分别刷新。基金应选择净值发布地区，而非只看底层投资地区。" action={<div className="flex flex-wrap gap-2"><button onClick={()=>void importLegacyHoldings()} disabled={legacyImporting||!extensionsReady} className={button+" border border-slate-200 bg-white text-slate-700"}>{legacyImporting?"迁移中…":"导入旧版基金持仓"}</button><button onClick={()=>void refreshQuotes()} disabled={refreshing} className={button+" border border-slate-200 bg-white text-slate-700"}>{refreshing?"刷新中…":"刷新报价"}</button><button onClick={()=>setShowAssetForm((old)=>!old)} className={button+" bg-indigo-600 text-white"}>＋ 新增资产</button></div>}/>
+      <section className={card}><SectionTitle eyebrow="ASSET REGISTER" title="资产与账户" description="一个账户对应一种资产或持仓；选择行情/净值所属市场后，系统在当地交易时段每 60 秒自动获取最新可用报价；基金估算净值与正式公布净值分开标识。基金应选择净值发布地区，而非只看底层投资地区。" action={<div className="flex flex-wrap gap-2"><button onClick={()=>void importLegacyHoldings()} disabled={legacyImporting||!extensionsReady} className={button+" border border-slate-200 bg-white text-slate-700"}>{legacyImporting?"迁移中…":"导入旧版基金持仓"}</button><button onClick={()=>void refreshQuotes()} disabled={refreshing} className={button+" border border-slate-200 bg-white text-slate-700"}>{refreshing?"刷新中…":"刷新报价"}</button><button onClick={()=>setShowAssetForm((old)=>!old)} className={button+" bg-indigo-600 text-white"}>＋ 新增资产</button></div>}/>
        {showAssetForm&&<div className="mb-5 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4"><h3 className="text-sm font-semibold text-slate-900">新增资产 / 账户</h3><div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <label className="text-xs text-slate-500">资产名称<input className={input+" mt-1"} value={assetForm.name} onChange={(e)=>setAssetForm((a)=>({...a,name:e.target.value}))} placeholder="例如：沪深300ETF / 招商银行"/></label>
         <label className="text-xs text-slate-500">资产类型<select className={input+" mt-1"} value={assetForm.asset_type} onChange={(e)=>updateAssetType(e.target.value as AssetType)}>{assetTypes.map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
