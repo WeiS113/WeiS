@@ -128,7 +128,7 @@
       "requestMethod": "GET"
     },
     "wealth-global-daily-snapshot": {
-      "schedule": "30 12 * * *",
+      "schedule": "45 23 * * *",
       "timezone": "Asia/Shanghai",
       "path": "/api/cron/wealth",
       "requestMethod": "GET"
