@@ -225,7 +225,7 @@ export async function GET(request: NextRequest) {
     result.asset.price_source = quote.source;
     result.asset.price_as_of = quote.time;
     const { error: historyError } = await supabase.from("wealth_price_history").upsert({
-      user_id: result.asset.user_id, asset_id: result.asset.id, price_date: marketLocalDate(quote.time, marketRegion || "CN"),
+      user_id: result.asset.user_id, asset_id: result.asset.id, price_date: marketLocalDate(quote.time, result.asset.market_region || "CN"),
       price: quote.price, currency: result.asset.currency || "CNY",
       fx_to_cny: Number(result.asset.fx_to_cny)||1, source: quote.source
     }, { onConflict: "asset_id,price_date,source" });
