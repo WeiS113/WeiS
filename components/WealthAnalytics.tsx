@@ -103,8 +103,9 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
     for(const flow of relevantFlows)xirrFlows.push({date:flow.trade_date,value:num(flow.amount)*num(flow.fx_rate||1)*(flow.transaction_type==="CASH_IN"?-1:1)});
     xirrFlows.push({date:last.snapshot_date,value:latest});
     const flowsAfterLast=flows.some(flow=>new Date(flow.created_at).getTime()>snapshotTime(last));
-    const annualXirr=flowsAfterLast?null:xirr(xirrFlows);
-    const twrCovered=!flowsAfterLast&&relevantFlows.every(flow=>rows.some(row=>row.snapshot_date>=flow.trade_date&&Number.isFinite(snapshotTime(row))&&snapshotTime(row)>=new Date(flow.created_at).getTime()));
+    const valuationSeriesComplete=rows.every(row=>row.data_status==="complete");
+    const annualXirr=flowsAfterLast||!valuationSeriesComplete?null:xirr(xirrFlows);
+    const twrCovered=!flowsAfterLast&&valuationSeriesComplete&&relevantFlows.every(flow=>rows.some(row=>row.snapshot_date>=flow.trade_date&&Number.isFinite(snapshotTime(row))&&snapshotTime(row)>=new Date(flow.created_at).getTime()));
     let twrIndex=1;
     if(rows.length>1&&twrCovered){
       for(let i=1;i<rows.length;i++){
@@ -165,7 +166,7 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
     const gaps = rows.slice(1).filter((r, i) => dayGap(rows[i].snapshot_date, r.snapshot_date) > 1).length;
     const latestAge = Math.max(0, dayGap(last.snapshot_date, new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" })));
     return {
-      latest, initial, change: latest - initial, thirtyChange, annualXirr, twrAnnual, twrCovered,
+      latest, initial, change: latest - initial, thirtyChange, annualXirr, twrAnnual, twrCovered, valuationSeriesComplete,
       firstDate: first.snapshot_date, lastDate: last.snapshot_date,
       complete: rows.filter(x => x.data_status === "complete").length,
       flowCount: flows.length, volatility, sharpe, dailyMaxDrawdown, dailySeries,
@@ -195,15 +196,15 @@ export default function WealthAnalytics({ userId }: { userId: string }) {
         <h2 className="font-semibold text-slate-900">收益绩效与风险指标</h2>
         {loading ? <p className="py-10 text-sm text-slate-400">正在计算…</p> : !stats ? <p className="py-10 text-sm text-slate-400">保存快照后生成历史指标。</p> : <>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">资金加权年化收益率 XIRR</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{stats.annualXirr === null ? "数据不足/无唯一解" : (stats.annualXirr * 100).toFixed(2) + "%"}</p></div>
-            <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">时间加权年化收益率 TWR</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{stats.twrAnnual === null ? "数据不足" : (stats.twrAnnual * 100).toFixed(2) + "%"}</p></div>
+            <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">资金加权年化收益率 XIRR</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{stats.annualXirr === null ? (stats.valuationSeriesComplete ? "数据不足/无唯一解" : "估值数据不完整") : (stats.annualXirr * 100).toFixed(2) + "%"}</p></div>
+            <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">时间加权年化收益率 TWR</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{stats.twrAnnual === null ? (stats.valuationSeriesComplete ? "数据不足" : "估值数据不完整") : (stats.twrAnnual * 100).toFixed(2) + "%"}</p></div>
             <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">年化波动率</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{stats.volatility === null ? "需要连续日频数据" : (stats.volatility * 100).toFixed(2) + "%"}</p></div>
             <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">夏普比率</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{stats.sharpe === null ? "需要连续日频数据" : stats.sharpe.toFixed(2)}</p></div>
             <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">近30天净资产变化</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{cny(stats.thirtyChange)}</p></div>
             <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">日频最大回撤</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{stats.dailyMaxDrawdown === null ? "需要连续日频数据" : stats.dailyMaxDrawdown.toFixed(2) + "%"}</p></div>
           </div>
-          <div className="mt-4 space-y-2 text-xs text-slate-500"><p>快照：{rows.length} 条，其中完整 {stats.complete} 条</p><p>外部资金流水：{stats.flowCount} 笔</p><p>统计区间：{stats.firstDate} 至 {stats.lastDate}</p><p>日频连续性：{stats.dailySeries ? "满足" : "不足"}；中断区间 {stats.gaps} 处</p><p>最新快照距今天：{stats.latestAge} 天</p></div>
-          <p className="mt-4 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs leading-5 text-amber-800">XIRR 以首条净资产快照为初始投入，并使用之后登记的外部转入/转出和期末净资产；TWR 要求每笔外部资金流水当天都有快照。波动率、夏普和日频最大回撤仅在至少31条连续、完整的日快照时计算；夏普暂按年化无风险利率2%估算。净资产指标包含负债，不等同于单只基金或证券组合绩效。</p>
+          <div className="mt-4 space-y-2 text-xs text-slate-500"><p>快照：{rows.length} 条，其中完整 {stats.complete} 条；收益率核算序列{stats.valuationSeriesComplete?"完整":"含部分/过期估值"}</p><p>外部资金流水：{stats.flowCount} 笔</p><p>统计区间：{stats.firstDate} 至 {stats.lastDate}</p><p>日频连续性：{stats.dailySeries ? "满足" : "不足"}；中断区间 {stats.gaps} 处</p><p>最新快照距今天：{stats.latestAge} 天</p></div>
+          <p className="mt-4 rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs leading-5 text-amber-800">XIRR 以首条净资产快照为初始投入，并使用之后登记的外部转入/转出和期末净资产；XIRR 与 TWR 仅在所选区间内每条快照均标记为 complete 时计算，包含 partial/stale 估值时明确暂停收益率计算。TWR 要求每笔外部资金流水当天都有快照。波动率、夏普和日频最大回撤仅在至少31条连续、完整的日快照时计算；夏普暂按年化无风险利率2%估算。净资产指标包含负债，不等同于单只基金或证券组合绩效。</p>
         </>}
       </div>
     </div>
