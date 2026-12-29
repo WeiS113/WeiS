@@ -23,6 +23,8 @@ on:
       - "lib/wealth-calculations.ts"
       - "lib/wealth-calculations.test.mjs"
       - "lib/wealth-os.ts"
+      - "lib/wealth-market-scheduler.ts"
+      - "lib/wealth-market-scheduler.test.mjs"
       - "lib/wealth-os.test.mjs"
       - "lib/wealth-risk.ts"
       - "lib/wealth-risk.test.mjs"
@@ -60,6 +62,8 @@ on:
       - "components/MyHoldings.tsx"
       - "lib/supabase.ts"
       - "lib/wealth-os.ts"
+      - "lib/wealth-market-scheduler.ts"
+      - "lib/wealth-market-scheduler.test.mjs"
       - "lib/wealth-os.test.mjs"
       - "lib/wealth-risk.ts"
       - "lib/wealth-risk.test.mjs"
@@ -88,7 +92,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test wealth calculations
-        run: npm run test:wealth && npm run test:wealth-os && npm run test:wealth-risk && npm run test:wealth-goals && npm run test:wealth-cashflow && npm run test:wealth-goal-assets && npm run test:wealth-goal-contributions
+        run: npm run test:wealth && npm run test:wealth-os && npm run test:wealth-market && npm run test:wealth-risk && npm run test:wealth-goals && npm run test:wealth-cashflow && npm run test:wealth-goal-assets && npm run test:wealth-goal-contributions
       - name: Build Next.js
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://build-placeholder.supabase.co
