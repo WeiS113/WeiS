@@ -51,7 +51,11 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load, refreshKey]);
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [load, refreshKey]);
 
   const runLabel = !status ? "状态不可用"
     : !status.service_configured ? "待配置服务端密钥"
