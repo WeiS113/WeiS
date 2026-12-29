@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
     }, { status: 500 });
   }
 
-  const marketAssets = assets.filter(a => a.ticker && ["fund", "stock", "etf"].includes(a.asset_type));
+  const marketAssets = assets.filter(a => a.ticker && ["fund", "stock", "etf", "overseas"].includes(a.asset_type));
   const pricedAssets = marketAssets.filter(a => a.price_as_of && Number(a.current_price) > 0);
   const now = Date.now();
   const staleAssets = marketAssets.filter(a => {
