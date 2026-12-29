@@ -73,7 +73,7 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[.18em] text-indigo-500">VALUATION AUTOMATION</p>
           <h2 className="mt-1 text-base font-semibold text-slate-950">盘中估值与后台任务</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">金融页面打开时，按当地交易时段每 60 秒获取最新可用报价；后台每 15 分钟巡检当前开市市场。股票/ETF 获取盘中行情，支持的境内基金获取盘中估算净值，其他基金保留最新正式公布净值。</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">金融页面打开时，按当地交易时段每 60 秒获取最新可用报价；后台每 30 分钟巡检当前开市市场。股票/ETF 获取盘中行情，支持的境内基金获取盘中估算净值，其他基金保留最新正式公布净值。</p>
         </div>
         <button onClick={() => void load()} disabled={loading} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
           {loading ? "检查中…" : "刷新状态"}
@@ -99,13 +99,13 @@ export default function WealthAutomationStatus({ refreshKey = 0 }: { refreshKey?
         <div className="rounded-xl bg-slate-50 p-3">
           <p className="text-[10px] text-slate-400">最新报价时间</p>
           <p className="mt-1 text-sm font-semibold text-slate-800">{dateTime(status?.quote_summary?.latest_price_as_of)}</p>
-          <p className="mt-1 text-[10px] text-slate-500">页面打开时每 60 秒自动轮询；后台每 15 分钟巡检</p>
+          <p className="mt-1 text-[10px] text-slate-500">页面打开时每 60 秒自动轮询；后台每 30 分钟巡检</p>
         </div>
       </div>
       <div className="mt-5 overflow-x-auto rounded-xl border border-slate-100">
         <div className="border-b border-slate-100 px-3 py-3">
           <p className="text-xs font-semibold text-slate-800">全球市场交易时段与估值计划</p>
-          <p className="mt-1 text-[10px] leading-4 text-slate-400">页面打开时仅在当地交易时段每 60 秒自动刷新；后台任务每 15 分钟扫描开市市场。收盘时间用于每日最终价格校准，均为当地时间。</p>
+          <p className="mt-1 text-[10px] leading-4 text-slate-400">页面打开时仅在当地交易时段每 60 秒自动刷新；后台任务每 30 分钟扫描开市市场。收盘时间用于每日最终价格校准，均为当地时间。</p>
         </div>
         <table className="w-full min-w-[980px] text-left text-[11px]">
           <thead className="bg-slate-50 text-[10px] text-slate-400"><tr><th className="px-3 py-2">市场</th><th className="px-3 py-2">交易时区</th><th className="px-3 py-2">收盘校准</th><th className="px-3 py-2">基金净值轮询</th><th className="px-3 py-2">市场状态</th><th className="px-3 py-2">盘中报价覆盖</th><th className="px-3 py-2">总报价覆盖</th><th className="px-3 py-2">最新数据（当地时间）</th></tr></thead>
