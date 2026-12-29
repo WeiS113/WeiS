@@ -137,6 +137,11 @@
       "schedule": "*/15 * * * *",
       "path": "/api/cron/tasks-sync",
       "requestMethod": "GET"
+    },
+    "wealth-intraday-poll": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/wealth?mode=intraday",
+      "requestMethod": "GET"
     }
   }
 }
