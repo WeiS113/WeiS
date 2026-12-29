@@ -14,7 +14,7 @@
 
 WeiS no longer uses one fixed daily valuation time for every instrument. The primary behavior is intraday valuation while each market is open; daily close checks and the end-of-day snapshot are separate reconciliation tasks.
 
-The Vercel Schedules configuration invokes the same authenticated worker with a market region and asset class. Every schedule uses the exchange's IANA timezone, so daylight-saving changes are handled by the timezone database rather than by manually shifting UTC cron expressions.
+The per-market close and NAV schedules invoke the authenticated worker using each exchange's IANA timezone, so daylight-saving changes are handled by the timezone database. The recurring intraday scan runs on a 30-minute UTC cadence and determines which exchanges are open at invocation time using those same IANA timezones.
 
 | Region | Time zone | Stocks / ETFs (local) | Fund NAV polls (local) |
 |---|---|---:|---:|
