@@ -29,26 +29,43 @@ export async function GET(request: NextRequest) {
   if (authError || !authData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const userId = authData.user.id;
-  const [assetsResult, snapshotResult] = await Promise.all([
-    userClient.from("wealth_assets")
-      .select("id,asset_type,ticker,current_price,price_as_of,archived")
-      .eq("user_id", userId).eq("archived", false),
-    userClient.from("wealth_daily_snapshots")
-      .select("snapshot_date,data_status,net_worth,created_at")
-      .eq("user_id", userId).order("snapshot_date", { ascending: false }).limit(1).maybeSingle(),
-  ]);
+  const snapshotPromise = userClient.from("wealth_daily_snapshots")
+    .select("snapshot_date,data_status,net_worth,created_at")
+    .eq("user_id", userId).order("snapshot_date", { ascending: false }).limit(1).maybeSingle();
 
-  if (assetsResult.error || snapshotResult.error) {
+  // Supabase REST responses are capped; page the user's full asset list instead of silently
+  // omitting assets after the default row limit.
+  const assets: { id: string; asset_type: string; ticker: string | null; current_price: number | string; price_as_of: string | null }[] = [];
+  let assetsError: { message: string } | null = null;
+  const pageSize = 500;
+  for (let offset = 0; offset < 1000000; offset += pageSize) {
+    const page = await userClient.from("wealth_assets")
+      .select("id,asset_type,ticker,current_price,price_as_of,archived")
+      .eq("user_id", userId).eq("archived", false)
+      .order("id", { ascending: true }).range(offset, offset + pageSize - 1);
+    if (page.error) { assetsError = page.error; break; }
+    const rows = page.data ?? [];
+    assets.push(...rows);
+    if (rows.length < pageSize) break;
+  }
+  const snapshotResult = await snapshotPromise;
+
+  if (assetsError || snapshotResult.error) {
     return NextResponse.json({
       error: "Unable to read wealth status",
-      detail: assetsResult.error?.message ?? snapshotResult.error?.message,
+      detail: assetsError?.message ?? snapshotResult.error?.message,
     }, { status: 500 });
   }
 
-  const assets = assetsResult.data ?? [];
   const marketAssets = assets.filter(a => a.ticker && ["fund", "stock", "etf"].includes(a.asset_type));
   const pricedAssets = marketAssets.filter(a => a.price_as_of && Number(a.current_price) > 0);
-  const timestamps = assets.map(a => a.price_as_of).filter((v): v is string => Boolean(v)).sort();
+  const now = Date.now();
+  const staleAssets = marketAssets.filter(a => {
+    if (!a.price_as_of || Number(a.current_price) <= 0) return true;
+    const timestamp = new Date(a.price_as_of).getTime();
+    return !Number.isFinite(timestamp) || (now - timestamp) / 86400000 > 7;
+  });
+  const timestamps = marketAssets.map(a => a.price_as_of).filter((v): v is string => Boolean(v)).sort();
 
   let jobLogTableReady = false;
   let lastRun: JobRun | null = null;
@@ -79,6 +96,8 @@ export async function GET(request: NextRequest) {
     quote_summary: {
       supported_assets: marketAssets.length,
       priced_assets: pricedAssets.length,
+      stale_assets: staleAssets.length,
+      missing_assets: marketAssets.length - pricedAssets.length,
       latest_price_as_of: timestamps.at(-1) ?? null,
     },
   }, { headers: { "Cache-Control": "no-store, max-age=0" } });
