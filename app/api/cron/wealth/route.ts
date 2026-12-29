@@ -27,7 +27,7 @@ const asIso = (v: unknown): string | null => {
   if (v === null || v === undefined || v === "") return null;
   const raw = String(v);
   if (/^20\d{2}-\d{2}-\d{2}$/.test(raw)) return new Date(raw + "T16:00:00+08:00").toISOString();
-  if (/^20\d{2}-\d{2}-\d{2} \d{2}:\d{2}$/.test(raw)) return new Date(raw.replace(" ","T") + ":00+08:00").toISOString();
+  if (/^20\d{2}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?$/.test(raw)) return new Date(raw.replace(" ","T") + (raw.length === 16 ? ":00" : "") + "+08:00").toISOString();
   if (/^\d{12,14}$/.test(raw)) {
     const normalized = raw.length === 12 ? raw + "00" : raw;
     return new Date(normalized.slice(0,4)+"-"+normalized.slice(4,6)+"-"+normalized.slice(6,8)+"T"+normalized.slice(8,10)+":"+normalized.slice(10,12)+":00+08:00").toISOString();
