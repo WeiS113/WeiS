@@ -419,11 +419,7 @@ export async function GET() {
     cnTurnover: indexTurnover > 0 ? indexTurnover : null,
     cnBreadth,
     cnIndustryBreadth: { up: upIndustries, down: downIndustries, total: monitoredIndustries.length },
-    industries: industryResult?.industries ?? CORE_INDUSTRIES.map(name => ({
-      code: "", name, price: null, change: null, turnover: null, netFlow: null,
-      netRatio: null, advancing: null, declining: null, asOf: null,
-      source: "东方财富行业板块行情及主力资金估算",
-    })),
+    industries: industryResult?.allIndustries ?? [],
     industryTotal: industryResult?.total ?? 0,
     flows: {
       inflow: industryResult?.inflow ?? [],
