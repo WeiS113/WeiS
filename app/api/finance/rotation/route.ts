@@ -400,9 +400,9 @@ export async function GET() {
   ]);
 
   const usMap = new Map(usData.map(item => [item.symbol, item]));
-  const allIndustryQuotes = industryResult?.allIndustries ?? [];
-  const upIndustries = allIndustryQuotes.filter(item => (item.change ?? 0) > 0).length;
-  const downIndustries = allIndustryQuotes.filter(item => (item.change ?? 0) < 0).length;
+  const monitoredIndustries = industryResult?.industries ?? [];
+  const upIndustries = monitoredIndustries.filter(item => (item.change ?? 0) > 0).length;
+  const downIndustries = monitoredIndustries.filter(item => (item.change ?? 0) < 0).length;
   const indexTurnover = cnIndices
     .filter(item => ["000001", "399001"].includes(item.code ?? ""))
     .reduce((sum, item) => sum + (item.turnover ?? 0), 0);
@@ -437,7 +437,7 @@ export async function GET() {
     cnIndices,
     cnTurnover: indexTurnover > 0 ? indexTurnover : null,
     cnBreadth,
-    cnIndustryBreadth: { up: upIndustries, down: downIndustries, total: allIndustryQuotes.length },
+    cnIndustryBreadth: { up: upIndustries, down: downIndustries, total: monitoredIndustries.length },
     industries: industryResult?.industries ?? CORE_INDUSTRIES.map(name => ({
       code: "", name, price: null, change: null, turnover: null, netFlow: null,
       netRatio: null, advancing: null, declining: null, asOf: null,
