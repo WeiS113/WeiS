@@ -13,11 +13,6 @@ const YAHOO_HEADERS = {
   "Accept": "application/json",
 };
 
-const CORE_INDUSTRIES = [
-  "电子", "计算机", "通信", "传媒", "电力设备", "机械设备", "汽车", "有色金属",
-  "医药生物", "食品饮料", "银行", "非银金融", "基础化工", "石油石化", "国防军工", "房地产",
-];
-
 const CN_INDICES = [
   { code: "000001", secid: "1.000001", name: "上证指数" },
   { code: "399001", secid: "0.399001", name: "深证成指" },
@@ -124,7 +119,7 @@ async function fetchEastmoneyJson(url: string, timeout = 8000) {
 async function fetchCnIndex(item: typeof CN_INDICES[number]): Promise<IndexQuote> {
   try {
     const url = "https://push2.eastmoney.com/api/qt/stock/get?secid=" + item.secid
-      + "&fltt=2&fields=f43,f48,f57,f58,f60,f124,f170";
+      + "&fltt=2&fields=f43,f48,f57,f58,f60,f86,f170";
     const data = (await fetchEastmoneyJson(url, 6500))?.data;
     if (String(data?.f57 ?? "") !== item.code) throw new Error("指数代码校验失败");
     return {
@@ -133,7 +128,7 @@ async function fetchCnIndex(item: typeof CN_INDICES[number]): Promise<IndexQuote
       price: finite(data.f43),
       change: finite(data.f170),
       turnover: finite(data.f48) === null ? null : Number(data.f48) / 1e8,
-      time: epochIso(data.f124),
+      time: epochIso(data.f86),
       source: "东方财富指数行情",
     };
   } catch {
@@ -160,22 +155,9 @@ async function fetchIndustryBoards() {
     source: "东方财富行业板块行情及主力资金估算",
   })).filter((item: IndustryQuote) => item.code && item.name);
 
-  const selected = CORE_INDUSTRIES.map(name => all.find(item => item.name === name) ?? {
-    code: "",
-    name,
-    price: null,
-    change: null,
-    turnover: null,
-    netFlow: null,
-    netRatio: null,
-    advancing: null,
-    declining: null,
-    asOf: null,
-    source: "东方财富·申万一级行业行情及主力资金估算",
-  });
   const ranked = all.filter(item => item.netFlow !== null).sort((a, b) => (b.netFlow ?? 0) - (a.netFlow ?? 0));
   return {
-    industries: selected,
+    industries: all,
     allIndustries: all,
     inflow: ranked.filter(item => (item.netFlow ?? 0) > 0).slice(0, 6),
     outflow: [...ranked].filter(item => (item.netFlow ?? 0) < 0).sort((a, b) => (a.netFlow ?? 0) - (b.netFlow ?? 0)).slice(0, 6),
@@ -213,7 +195,7 @@ async function fetchCnBreadth() {
 async function fetchCnStyle(item: typeof CN_STYLE[number]): Promise<IndexQuote> {
   try {
     const snapshotUrl = "https://push2.eastmoney.com/api/qt/stock/get?secid=" + item.secid
-      + "&fltt=2&fields=f43,f57,f58,f124,f170";
+      + "&fltt=2&fields=f43,f57,f58,f86,f170";
     const klineUrl = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + item.secid
       + "&klt=101&fqt=1&lmt=35&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65";
     const [snapshotPayload, klinePayload] = await Promise.all([
@@ -228,7 +210,7 @@ async function fetchCnStyle(item: typeof CN_STYLE[number]): Promise<IndexQuote> 
       ? (closes.at(-1)! / closes[closes.length - 1 - days] - 1) * 100 : null;
     const livePrice = finite(snapshot?.f43);
     const liveChange = finite(snapshot?.f170);
-    const quoteTime = epochIso(snapshot?.f124);
+    const quoteTime = epochIso(snapshot?.f86);
     const price = livePrice ?? closes.at(-1) ?? null;
     const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
     const isToday = Boolean(quoteTime && quoteTime.slice(0, 10) === today);
@@ -410,7 +392,7 @@ export async function GET() {
     .filter((value): value is string => Boolean(value))
     .sort((a, b) => b.localeCompare(a))[0] ?? null;
   const cnIndexTime = latest(cnIndices.map(item => item.time));
-  const cnIndustryTime = latest((industryResult?.industries ?? []).map(item => item.asOf));
+  const cnIndustryTime = latest((industryResult?.allIndustries ?? []).map(item => item.asOf));
   const cnQuoteTime = latest([cnIndexTime, cnIndustryTime]);
   const usQuoteTime = latest(usData.map(item => item.asOf));
   const cnMarketDate = datePart(cnQuoteTime) ?? "暂无有效报价";
@@ -418,9 +400,9 @@ export async function GET() {
   const cnToday = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
   const cnFresh = (value: string | null | undefined) => Boolean(value && value.slice(0, 10) === cnToday && Date.now() - new Date(value).getTime() < 120000);
   const validCnIndices = cnIndices.filter(item => item.price !== null);
-  const validCnIndustries = (industryResult?.industries ?? []).filter(item => item.change !== null);
+  const validCnIndustries = (industryResult?.allIndustries ?? []).filter(item => item.change !== null);
   const cnRealtime = validCnIndices.length === cnIndices.length && validCnIndices.every(item => cnFresh(item.time))
-    && validCnIndustries.length >= 8 && validCnIndustries.every(item => cnFresh(item.asOf));
+    && validCnIndustries.length >= 20 && validCnIndustries.filter(item => cnFresh(item.asOf)).length >= Math.ceil(validCnIndustries.length * 0.8);
   const usQuoteFresh = usData.filter(item => item.price !== null).length > 0
     && usData.filter(item => item.price !== null).every(item => Boolean(item.asOf && Date.now() - new Date(item.asOf).getTime() < 300000));
   const usRealtime = usQuoteFresh && usData.some(item => item.marketState === "REGULAR");
@@ -440,7 +422,7 @@ export async function GET() {
     industries: industryResult?.industries ?? CORE_INDUSTRIES.map(name => ({
       code: "", name, price: null, change: null, turnover: null, netFlow: null,
       netRatio: null, advancing: null, declining: null, asOf: null,
-      source: "东方财富·申万一级行业行情及主力资金估算",
+      source: "东方财富行业板块行情及主力资金估算",
     })),
     industryTotal: industryResult?.total ?? 0,
     flows: {
@@ -459,13 +441,13 @@ export async function GET() {
     },
     status: {
       cnIndices: cnIndices.some(item => item.price !== null),
-      industries: Boolean(industryResult?.industries.some(item => item.change !== null)),
+      industries: Boolean(industryResult?.allIndustries.length && industryResult.allIndustries.some(item => item.change !== null)),
       flows: Boolean(industryResult?.inflow.length || industryResult?.outflow.length),
       us: usData.some(item => item.price !== null),
       northbound: northbound !== null,
     },
     warnings: {
-      industry: industryResult ? null : "申万一级行业行情接口暂不可用",
+      industry: industryResult?.allIndustries.length ? null : "东方财富行业板块接口未返回有效行情",
       breadth: cnBreadth ? null : "全市场涨跌家数接口暂不可用",
       northbound: northbound ? null : "北向成交额来源暂不可用",
     },
