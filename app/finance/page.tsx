@@ -1,10 +1,11 @@
-import WealthOS from "../../components/WealthOS";
+import MarketRotation from "../../components/MarketRotation";
 
+export const dynamic = "force-dynamic";
 export const metadata = {
-  title: "个人财富管理 · WeiS-Space",
-  description: "资产配置、复利规划、投资组合管理与风险控制",
+  title: "行业轮动与资金流向 · WeiS",
+  description: "A股与美股行业轮动、资金流向、市场风格及北向资金监控终端",
 };
 
 export default function FinancePage() {
-  return <WealthOS />;
+  return <MarketRotation />;
 }
