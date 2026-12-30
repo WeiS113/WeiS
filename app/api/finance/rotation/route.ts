@@ -413,8 +413,7 @@ export async function GET() {
   const cnIndustryTime = latest((industryResult?.industries ?? []).map(item => item.asOf));
   const cnQuoteTime = latest([cnIndexTime, cnIndustryTime]);
   const usQuoteTime = latest(usData.map(item => item.asOf));
-  const cnMarketDate = datePart(cnQuoteTime)
-    ?? new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  const cnMarketDate = datePart(cnQuoteTime) ?? "暂无有效报价";
   const usMarketDate = datePart(usQuoteTime);
   const cnToday = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
   const cnFresh = (value: string | null | undefined) => Boolean(value && value.slice(0, 10) === cnToday && Date.now() - new Date(value).getTime() < 120000);
