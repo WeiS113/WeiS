@@ -543,3 +543,50 @@ input.planner-native-checkbox:focus-visible {
 .finance-terminal button[class*="bg-[#c45b68]"] * {
   color: #ffffff !important;
 }
+
+
+/* WeiS Market Terminal: scoped dark-finance controls and restrained scrollbars. */
+.market-terminal {
+  color-scheme: dark;
+  background-color: #080e18;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+.market-terminal ::selection {
+  color: #06111d;
+  background: rgba(103, 232, 249, 0.72);
+}
+.market-terminal input,
+.market-terminal select,
+.market-terminal button {
+  color-scheme: dark;
+}
+.market-terminal input:focus-visible,
+.market-terminal select:focus-visible,
+.market-terminal button:focus-visible {
+  outline-offset: 2px;
+}
+.market-terminal ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.market-terminal ::-webkit-scrollbar-track {
+  background: #0b1422;
+}
+.market-terminal ::-webkit-scrollbar-thumb {
+  border: 2px solid #0b1422;
+  border-radius: 999px;
+  background: #33445c;
+}
+.market-terminal ::-webkit-scrollbar-thumb:hover {
+  background: #4b6380;
+}
+@media (max-width: 640px) {
+  .market-terminal {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .market-terminal input,
+  .market-terminal select {
+    font-size: 16px;
+  }
+}
