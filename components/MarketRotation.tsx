@@ -457,7 +457,7 @@ export default function MarketRotation() {
   const sourceText = market === "CN" ? data?.sources.cn : data?.sources.us;
 
   return (
-    <main className="min-h-screen bg-[#080e18] text-slate-100">
+    <main className="market-terminal min-h-screen bg-[#080e18] text-slate-100">
       <div className="mx-auto max-w-[1680px] space-y-5 px-3 py-4 sm:px-5 sm:py-6 xl:px-7">
         <header className="relative overflow-hidden rounded-2xl border border-[#26364e] bg-[radial-gradient(ellipse_at_top_right,_rgba(14,116,144,.20),_transparent_42%),linear-gradient(115deg,#142239,#0d1727_65%,#101b2d)] p-4 sm:p-6">
           <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full border border-cyan-400/10" />
