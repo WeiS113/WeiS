@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "app/finance/**"
+      - "app/globals.css"
       - "app/api/finance/**"
       - "app/api/cron/**"
       - "app/api/wealth/**"
