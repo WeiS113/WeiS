@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 import WealthAnalytics from "./WealthAnalytics";
+import MarketRotation from "./MarketRotation";
 import WealthDataQuality from "./WealthDataQuality";
 import WealthAutomationStatus from "./WealthAutomationStatus";
 import { calculateAssetPosition } from "../lib/wealth-calculations";
@@ -20,7 +21,7 @@ import {
   type AllocationClass
 } from "../lib/wealth-os";
 
-type View = "overview" | "portfolio" | "planning" | "assets" | "ledger" | "cashflow" | "research" | "performance" | "risk";
+type View = "overview" | "portfolio" | "planning" | "assets" | "ledger" | "cashflow" | "research" | "performance" | "risk" | "rotation";
 type AssetType = "cash" | "deposit" | "fund" | "stock" | "etf" | "bond" | "gold" | "overseas" | "crypto" | "liability" | "other";
 type Asset = { id:string; name:string; asset_type:AssetType; allocation_class?:AllocationClass; market_region?:MarketRegion; ticker:string|null; currency:string; fx_to_cny:number; current_price:number; price_source:string; price_as_of:string|null; institution:string|null; notes:string|null; archived:boolean };
 type TxType = "BUY" | "SELL" | "INCOME" | "FEE" | "ADJUSTMENT" | "CASH_IN" | "CASH_OUT";
@@ -1151,6 +1152,8 @@ async function setGoalFundingMode(goal:Goal,mode:"manual"|"linked_assets") {
       </div>}
 
 {view==="performance"&&<div className="space-y-5"><section className={card}><SectionTitle eyebrow="PORTFOLIO PERFORMANCE" title="组合收益与风险分析" description="基于每日净资产快照和外部资金流水计算；数据不足时明确显示，不用估算值填充。"/><WealthAnalytics userId={userId}/></section></div>}
+
+     {view==="rotation"&&<MarketRotation/>}
 
      {view==="research"&&<div className="space-y-5">
       <section className={card}><SectionTitle eyebrow="MARKET RESEARCH" title="投资标的研究" description="通过公开行情接口检索基金和股票，查看最新可用报价及历史净值。第三方数据可能延迟或中断。"/>
