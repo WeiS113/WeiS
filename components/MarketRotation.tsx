@@ -82,11 +82,11 @@ const signedTone = (value: number | null | undefined) =>
   value === null || value === undefined ? "text-slate-500" : value >= 0 ? "text-rose-400" : "text-emerald-400";
 const positiveColor = (value: number | null | undefined) =>
   value === null || value === undefined ? "#64748b" : value >= 0 ? "#fb6472" : "#20c997";
-const dateTime = (value?: string | null) => {
+const dateTime = (value?: string | null, timeZone?: string) => {
   if (!value) return "时间未提供";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  return new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, ...(timeZone ? { timeZone } : {}) }).format(date);
 };
 
 
@@ -176,7 +176,7 @@ function IndexCard({ quote, market }: { quote: Quote; market: Market }) {
           {percent(quote.change)}
         </span>
       </div>
-      <p className="mt-2 text-[9px] text-slate-600">行情时间 {dateTime(quote.time ?? quote.asOf)}</p>
+      <p className="mt-2 text-[9px] text-slate-600">行情时间 {dateTime(quote.time ?? quote.asOf, market === "CN" ? "Asia/Shanghai" : "America/New_York")}</p>
     </div>
   );
 }
@@ -529,7 +529,7 @@ export default function MarketRotation() {
           </div>
           <div className="relative mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/[.08] pt-3 text-[9px] text-slate-500">
             <span>行情日期 <b className="ml-1 font-mono text-slate-300">{marketDate ?? "等待数据"}</b></span>
-            <span>行情时间 <b className="ml-1 font-mono text-slate-300">{quoteTime ? dateTime(quoteTime) : "—"}</b></span>
+            <span>行情时间 <b className="ml-1 font-mono text-slate-300">{quoteTime ? dateTime(quoteTime, market === "CN" ? "Asia/Shanghai" : "America/New_York") : "—"}</b></span>
             <span>页面拉取 <b className="ml-1 font-mono text-slate-300">{updatedAt ? dateTime(updatedAt) : "—"}</b></span>
             <span>自动刷新 <button type="button" onClick={() => setAutoRefresh(value => !value)} className={"ml-1 rounded px-1.5 py-0.5 " + (autoRefresh ? "bg-emerald-500/10 text-emerald-300" : "bg-slate-700/40 text-slate-400")}>{autoRefresh ? (marketOpenNow ? (market === "CN" ? "开启 · 15秒" : "开启 · 30秒") : "开启 · 3分钟") : "已暂停"}</button></span>
             <span className="ml-auto"><StatusPill ok={allSourcesReady && (!marketOpenNow || Boolean(realtime))}>{freshnessLabel}</StatusPill></span>
