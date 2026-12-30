@@ -6,7 +6,7 @@ import RealtimeSync from "../components/RealtimeSync";
 import TaskWidgetServiceWorker from "../components/TaskWidgetServiceWorker";
 
 export const metadata: Metadata = {
-  title: "WeiS-Space · Personal Wealth & Research",
+  title: "WeiS-Space · Market Intelligence & Personal Space",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/weis-tasks.svg", apple: "/weis-tasks.svg" },
   appleWebApp: { capable: true, statusBarStyle: "default", title: "WeiS" },
