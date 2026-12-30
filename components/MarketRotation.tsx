@@ -387,7 +387,7 @@ export default function MarketRotation() {
     let stopped = false;
     const schedule = () => {
       const marketOpen = market === "CN" ? isCnMarketOpenNow() : isUsMarketOpenNow();
-      const delay = marketOpen ? 15000 : 180000;
+      const delay = marketOpen ? (market === "CN" ? 15000 : 30000) : 180000;
       timer = window.setTimeout(async () => {
         if (stopped) return;
         if (market === "CN" ? isCnMarketOpenNow() : isUsMarketOpenNow()) await load();
@@ -531,7 +531,7 @@ export default function MarketRotation() {
             <span>行情日期 <b className="ml-1 font-mono text-slate-300">{marketDate ?? "等待数据"}</b></span>
             <span>行情时间 <b className="ml-1 font-mono text-slate-300">{quoteTime ? dateTime(quoteTime) : "—"}</b></span>
             <span>页面拉取 <b className="ml-1 font-mono text-slate-300">{updatedAt ? dateTime(updatedAt) : "—"}</b></span>
-            <span>自动刷新 <button type="button" onClick={() => setAutoRefresh(value => !value)} className={"ml-1 rounded px-1.5 py-0.5 " + (autoRefresh ? "bg-emerald-500/10 text-emerald-300" : "bg-slate-700/40 text-slate-400")}>{autoRefresh ? (marketOpenNow ? "开启 · 15秒" : "开启 · 3分钟") : "已暂停"}</button></span>
+            <span>自动刷新 <button type="button" onClick={() => setAutoRefresh(value => !value)} className={"ml-1 rounded px-1.5 py-0.5 " + (autoRefresh ? "bg-emerald-500/10 text-emerald-300" : "bg-slate-700/40 text-slate-400")}>{autoRefresh ? (marketOpenNow ? (market === "CN" ? "开启 · 15秒" : "开启 · 30秒") : "开启 · 3分钟") : "已暂停"}</button></span>
             <span className="ml-auto"><StatusPill ok={allSourcesReady && (!marketOpenNow || Boolean(realtime))}>{freshnessLabel}</StatusPill></span>
           </div>
         </header>
