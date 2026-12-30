@@ -42,6 +42,10 @@ type Payload = {
   requestedAt: string;
   cnMarketDate: string;
   usMarketDate: string | null;
+  cnQuoteTime: string | null;
+  usQuoteTime: string | null;
+  cnRealtime: boolean;
+  usRealtime: boolean;
   cnIndices: Quote[];
   cnTurnover: number | null;
   cnBreadth: Breadth;
@@ -84,6 +88,27 @@ const dateTime = (value?: string | null) => {
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 };
+
+
+function marketClock(timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const value = (type: string) => parts.find(part => part.type === type)?.value ?? "";
+  return { weekday: value("weekday"), hour: Number(value("hour")), minute: Number(value("minute")) };
+}
+function isCnMarketOpenNow() {
+  const { weekday, hour, minute } = marketClock("Asia/Shanghai");
+  const day = ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
+  const time = hour * 60 + minute;
+  return day && ((time >= 570 && time < 690) || (time >= 780 && time < 900));
+}
+function isUsMarketOpenNow() {
+  const { weekday, hour, minute } = marketClock("America/New_York");
+  const day = ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
+  const time = hour * 60 + minute;
+  return day && time >= 570 && time < 960;
+}
 
 function Panel({ title, eyebrow, subtitle, action, children, className = "" }: {
   title: string;
@@ -151,6 +176,7 @@ function IndexCard({ quote, market }: { quote: Quote; market: Market }) {
           {percent(quote.change)}
         </span>
       </div>
+      <p className="mt-2 text-[9px] text-slate-600">行情时间 {dateTime(quote.time ?? quote.asOf)}</p>
     </div>
   );
 }
@@ -357,9 +383,23 @@ export default function MarketRotation() {
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const timer = window.setInterval(() => void load(), 60000);
-    return () => window.clearInterval(timer);
-  }, [autoRefresh, load]);
+    let timer: number | undefined;
+    let stopped = false;
+    const schedule = () => {
+      const marketOpen = market === "CN" ? isCnMarketOpenNow() : isUsMarketOpenNow();
+      const delay = marketOpen ? 15000 : 180000;
+      timer = window.setTimeout(async () => {
+        if (stopped) return;
+        if (market === "CN" ? isCnMarketOpenNow() : isUsMarketOpenNow()) await load();
+        schedule();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [autoRefresh, load, market]);
 
   const indices = market === "CN" ? data?.cnIndices ?? [] : data?.usIndices ?? [];
   const sectors = market === "CN" ? data?.industries ?? [] : data?.usSectors ?? [];
@@ -451,10 +491,13 @@ export default function MarketRotation() {
   ];
 
   const marketDate = market === "CN" ? data?.cnMarketDate : data?.usMarketDate;
+  const quoteTime = market === "CN" ? data?.cnQuoteTime : data?.usQuoteTime;
+  const realtime = market === "CN" ? data?.cnRealtime : data?.usRealtime;
+  const marketOpenNow = market === "CN" ? isCnMarketOpenNow() : isUsMarketOpenNow();
   const allSourcesReady = market === "CN"
     ? Boolean(data?.status.cnIndices && data?.status.industries && data?.status.flows)
     : Boolean(data?.status.us);
-  const sourceText = market === "CN" ? data?.sources.cn : data?.sources.us;
+  const freshnessLabel = realtime ? "当日实时行情" : marketOpenNow ? "交易时段数据滞后" : "最近交易日行情";
 
   return (
     <main className="market-terminal min-h-screen bg-[#080e18] text-slate-100">
@@ -485,14 +528,16 @@ export default function MarketRotation() {
             </div>
           </div>
           <div className="relative mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/[.08] pt-3 text-[9px] text-slate-500">
-            <span>数据日期 <b className="ml-1 font-mono text-slate-300">{marketDate ?? "等待数据"}</b></span>
-            <span>页面更新 <b className="ml-1 font-mono text-slate-300">{updatedAt ? dateTime(updatedAt) : "—"}</b></span>
-            <span>自动刷新 <button type="button" onClick={() => setAutoRefresh(value => !value)} className={"ml-1 rounded px-1.5 py-0.5 " + (autoRefresh ? "bg-emerald-500/10 text-emerald-300" : "bg-slate-700/40 text-slate-400")}>{autoRefresh ? "开启 · 60秒" : "已暂停"}</button></span>
-            <span className="ml-auto"><StatusPill ok={allSourcesReady}>{allSourcesReady ? "核心数据源可用" : "部分数据源缺失"}</StatusPill></span>
+            <span>行情日期 <b className="ml-1 font-mono text-slate-300">{marketDate ?? "等待数据"}</b></span>
+            <span>行情时间 <b className="ml-1 font-mono text-slate-300">{quoteTime ? dateTime(quoteTime) : "—"}</b></span>
+            <span>页面拉取 <b className="ml-1 font-mono text-slate-300">{updatedAt ? dateTime(updatedAt) : "—"}</b></span>
+            <span>自动刷新 <button type="button" onClick={() => setAutoRefresh(value => !value)} className={"ml-1 rounded px-1.5 py-0.5 " + (autoRefresh ? "bg-emerald-500/10 text-emerald-300" : "bg-slate-700/40 text-slate-400")}>{autoRefresh ? (marketOpenNow ? "开启 · 15秒" : "开启 · 3分钟") : "已暂停"}</button></span>
+            <span className="ml-auto"><StatusPill ok={allSourcesReady && (!marketOpenNow || Boolean(realtime))}>{freshnessLabel}</StatusPill></span>
           </div>
         </header>
 
         {error && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/20 bg-amber-500/[.07] px-4 py-3 text-[11px] text-amber-200"><span>本次更新失败：{error}。{data ? "仍展示上一次成功获取的数据。" : "暂无可展示的实时数据。"}</span>{data && <span className="text-[9px] text-amber-300/70">数据可能已过时</span>}</div>}
+        {marketOpenNow && data && !realtime && <div className="rounded-xl border border-amber-500/25 bg-amber-500/[.07] px-4 py-3 text-[11px] leading-5 text-amber-100">当前处于{market === "CN" ? "A股" : "美股"}常规交易时段，但行情时间未达到实时更新标准。页面不会把上一交易日数据标记为实时行情；请以行情时间为准。</div>}
 
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {indices.map((quote, index) => <IndexCard key={quote.code || quote.symbol || quote.name || index} quote={quote} market={market}/>)}
