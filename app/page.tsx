@@ -6,13 +6,13 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 const modules = [
   {
-    title: "Wealth",
-    subtitle: "Manage wealth with clarity.",
-    description: "资产配置 · 复利规划 · 投资决策",
+    title: "Market",
+    subtitle: "Read the market with clarity.",
+    description: "A股行业轮动 · 美股板块 · 资金流向",
     href: "/finance",
     symbol: "◉",
-    colors: "from-rose-200/80 via-red-100/70 to-orange-200/60",
-    symbolColor: "text-red-600",
+    colors: "from-cyan-200/80 via-sky-100/70 to-blue-200/60",
+    symbolColor: "text-cyan-700",
   },
   {
     title: "WeiS Drive",
