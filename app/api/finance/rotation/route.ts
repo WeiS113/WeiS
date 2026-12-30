@@ -417,8 +417,11 @@ export async function GET() {
     ?? new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
   const usMarketDate = datePart(usQuoteTime);
   const cnToday = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  const cnFresh = (value: string | null) => Boolean(value && value.slice(0, 10) === cnToday && Date.now() - new Date(value).getTime() < 180000);
-  const cnRealtime = cnFresh(cnIndexTime) && cnFresh(cnIndustryTime);
+  const cnFresh = (value: string | null) => Boolean(value && value.slice(0, 10) === cnToday && Date.now() - new Date(value).getTime() < 120000);
+  const validCnIndices = cnIndices.filter(item => item.price !== null);
+  const validCnIndustries = (industryResult?.industries ?? []).filter(item => item.change !== null);
+  const cnRealtime = validCnIndices.length === cnIndices.length && validCnIndices.every(item => cnFresh(item.time))
+    && validCnIndustries.length >= 8 && validCnIndustries.every(item => cnFresh(item.asOf));
   const usQuoteFresh = usData.filter(item => item.price !== null).length > 0
     && usData.filter(item => item.price !== null).every(item => Boolean(item.asOf && Date.now() - new Date(item.asOf).getTime() < 300000));
   const usRealtime = usQuoteFresh && usData.some(item => item.marketState === "REGULAR");
