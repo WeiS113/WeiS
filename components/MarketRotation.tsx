@@ -449,7 +449,7 @@ export default function MarketRotation() {
       body: mainLeader
         ? "当日涨幅 " + percent(mainLeader.change) + "。观察其上涨是否伴随行业成交额放大、上涨家数扩散，以及龙头个股同步走强；单日领涨不等于趋势确立。"
         : "等待行业行情恢复后再识别相对强势方向，不使用历史或模拟数值替代当日数据。",
-      evidence: "依据：申万一级行业当日涨跌幅" + (mainLeader ? " · " + mainLeader.name + " " + percent(mainLeader.change) : ""),
+      evidence: "依据：东方财富行业板块当日涨跌幅" + (mainLeader ? " · " + mainLeader.name + " " + percent(mainLeader.change) : ""),
     },
     {
       number: "02", label: "资金验证", tone: "emerald" as const,
