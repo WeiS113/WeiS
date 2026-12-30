@@ -124,7 +124,7 @@ async function fetchEastmoneyJson(url: string, timeout = 8000) {
 async function fetchCnIndex(item: typeof CN_INDICES[number]): Promise<IndexQuote> {
   try {
     const url = "https://push2.eastmoney.com/api/qt/stock/get?secid=" + item.secid
-      + "&fltt=2&fields=f43,f48,f57,f58,f60,f86,f170";
+      + "&fltt=2&fields=f43,f48,f57,f58,f60,f124,f170";
     const data = (await fetchEastmoneyJson(url, 6500))?.data;
     if (String(data?.f57 ?? "") !== item.code) throw new Error("指数代码校验失败");
     return {
@@ -133,7 +133,7 @@ async function fetchCnIndex(item: typeof CN_INDICES[number]): Promise<IndexQuote
       price: finite(data.f43),
       change: finite(data.f170),
       turnover: finite(data.f48) === null ? null : Number(data.f48) / 1e8,
-      time: epochIso(data.f86),
+      time: epochIso(data.f124),
       source: "东方财富指数行情",
     };
   } catch {
@@ -143,7 +143,7 @@ async function fetchCnIndex(item: typeof CN_INDICES[number]): Promise<IndexQuote
 
 async function fetchSw1Industries() {
   const fields = "f2,f3,f6,f12,f14,f62,f184,f104,f105,f124";
-  const url = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&ut=bd1d9ddb04089700cf9c27f6f7426281&fltt=2&invt=2&fid=f3&fs=m:90+t:1+f:!50&fields=" + fields;
+  const url = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&ut=bd1d9ddb04089700cf9c27f6f7426281&fltt=2&invt=2&fid=f3&fs=m:90+t:2+f:!50&fields=" + fields;
   const payload = await fetchEastmoneyJson(url, 9000);
   const data = payload?.data;
   const all: IndustryQuote[] = rowsOf(data?.diff).map((item: any) => ({
@@ -157,7 +157,7 @@ async function fetchSw1Industries() {
     advancing: finite(item.f104),
     declining: finite(item.f105),
     asOf: epochIso(item.f124),
-    source: "东方财富·申万一级行业行情及主力资金估算",
+    source: "东方财富行业板块行情及主力资金估算",
   })).filter((item: IndustryQuote) => item.code && item.name);
 
   const selected = CORE_SW1.map(name => all.find(item => item.name === name) ?? {
@@ -180,7 +180,7 @@ async function fetchSw1Industries() {
     inflow: ranked.filter(item => (item.netFlow ?? 0) > 0).slice(0, 6),
     outflow: [...ranked].filter(item => (item.netFlow ?? 0) < 0).sort((a, b) => (a.netFlow ?? 0) - (b.netFlow ?? 0)).slice(0, 6),
     total: finite(data?.total) ?? all.length,
-    source: "东方财富公开行情接口，申万一级行业筛选器",
+    source: "东方财富公开行情接口，行业板块筛选器",
   };
 }
 
@@ -213,7 +213,7 @@ async function fetchCnBreadth() {
 async function fetchCnStyle(item: typeof CN_STYLE[number]): Promise<IndexQuote> {
   try {
     const snapshotUrl = "https://push2.eastmoney.com/api/qt/stock/get?secid=" + item.secid
-      + "&fltt=2&fields=f43,f57,f58,f86,f170";
+      + "&fltt=2&fields=f43,f57,f58,f124,f170";
     const klineUrl = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + item.secid
       + "&klt=101&fqt=1&lmt=35&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65";
     const [snapshotPayload, klinePayload] = await Promise.all([
@@ -228,7 +228,7 @@ async function fetchCnStyle(item: typeof CN_STYLE[number]): Promise<IndexQuote> 
       ? (closes.at(-1)! / closes[closes.length - 1 - days] - 1) * 100 : null;
     const livePrice = finite(snapshot?.f43);
     const liveChange = finite(snapshot?.f170);
-    const quoteTime = epochIso(snapshot?.f86);
+    const quoteTime = epochIso(snapshot?.f124);
     const price = livePrice ?? closes.at(-1) ?? null;
     const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
     const isToday = Boolean(quoteTime && quoteTime.slice(0, 10) === today);
@@ -406,10 +406,6 @@ export async function GET() {
   const indexTurnover = cnIndices
     .filter(item => ["000001", "399001"].includes(item.code ?? ""))
     .reduce((sum, item) => sum + (item.turnover ?? 0), 0);
-  const quoteDates = [
-    ...cnIndices.map(item => item.time),
-    ...(industryResult?.industries ?? []).map(item => item.asOf),
-  ].filter((value): value is string => Boolean(value));
   const latest = (values: (string | null | undefined)[]) => values
     .filter((value): value is string => Boolean(value))
     .sort((a, b) => b.localeCompare(a))[0] ?? null;
@@ -455,7 +451,7 @@ export async function GET() {
     usStyle: US_STYLE.map(item => usMap.get(item.symbol)),
     northbound,
     sources: {
-      cn: "东方财富公开行情接口（指数、申万一级行业、主力资金估算及ETF日K）",
+      cn: "东方财富公开行情接口（指数、行业板块、主力资金估算及ETF实时快照）",
       us: "Yahoo Finance Chart API（美股指数与行业ETF；最近可用交易日）",
       northbound: "iGu888北向成交额历史汇总；披露规则以沪深港交易所公告为准",
     },
