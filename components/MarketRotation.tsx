@@ -494,10 +494,10 @@ export default function MarketRotation() {
   const quoteTime = market === "CN" ? data?.cnQuoteTime : data?.usQuoteTime;
   const realtime = market === "CN" ? data?.cnRealtime : data?.usRealtime;
   const marketOpenNow = market === "CN" ? isCnMarketOpenNow() : isUsMarketOpenNow();
-  const allSourcesReady = market === "CN"
-    ? Boolean(data?.status.cnIndices && data?.status.industries && data?.status.flows)
+  const quoteSourcesReady = market === "CN"
+    ? Boolean(data?.status.cnIndices && data?.status.industries)
     : Boolean(data?.status.us);
-  const freshnessLabel = realtime ? "当日实时行情" : marketOpenNow ? "交易时段数据滞后" : "最近交易日行情";
+  const freshnessLabel = !quoteSourcesReady ? "行情源暂不可用" : realtime ? "当日实时行情" : marketOpenNow ? "交易时段数据滞后" : "最近交易日行情";
 
   return (
     <main className="market-terminal min-h-screen bg-[#080e18] text-slate-100">
@@ -532,7 +532,7 @@ export default function MarketRotation() {
             <span>行情时间 <b className="ml-1 font-mono text-slate-300">{quoteTime ? dateTime(quoteTime, market === "CN" ? "Asia/Shanghai" : "America/New_York") : "—"}</b></span>
             <span>页面拉取 <b className="ml-1 font-mono text-slate-300">{updatedAt ? dateTime(updatedAt) : "—"}</b></span>
             <span>自动刷新 <button type="button" onClick={() => setAutoRefresh(value => !value)} className={"ml-1 rounded px-1.5 py-0.5 " + (autoRefresh ? "bg-emerald-500/10 text-emerald-300" : "bg-slate-700/40 text-slate-400")}>{autoRefresh ? (marketOpenNow ? (market === "CN" ? "开启 · 15秒" : "开启 · 30秒") : "开启 · 3分钟") : "已暂停"}</button></span>
-            <span className="ml-auto"><StatusPill ok={allSourcesReady && (!marketOpenNow || Boolean(realtime))}>{freshnessLabel}</StatusPill></span>
+            <span className="ml-auto"><StatusPill ok={quoteSourcesReady && (!marketOpenNow || Boolean(realtime))}>{freshnessLabel}</StatusPill></span>
           </div>
         </header>
 
