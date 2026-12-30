@@ -393,7 +393,10 @@ export default function MarketRotation() {
       ];
 
   const strongestFlow = data?.flows.inflow?.[0];
+  const flowLeaderQuote = strongestFlow ? sectors.find(item => item.name === strongestFlow.name) : undefined;
   const mainLeader = leaders[0];
+  const breadthTotal = (data?.cnBreadth?.up ?? 0) + (data?.cnBreadth?.down ?? 0) + (data?.cnBreadth?.flat ?? 0);
+  const breadthUpPct = breadthTotal > 0 ? (data!.cnBreadth!.up / breadthTotal) * 100 : 0;
   const hasConfluence = market === "CN" && mainLeader && strongestFlow
     && mainLeader.name === strongestFlow.name
     && (mainLeader.change ?? 0) > 0
@@ -508,6 +511,49 @@ export default function MarketRotation() {
             <MetricCard label="当前相对领涨" value={leaders[0]?.name ?? "—"} change={leaders[0]?.change} detail="不是行业资金净流入排名" accent="cyan"/>
           </section>
         )}
+
+        <section className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,.9fr)]">
+          <div className="relative overflow-hidden rounded-2xl border border-cyan-500/20 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,.12),_transparent_45%),linear-gradient(120deg,#102137,#0c1727)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[9px] font-bold tracking-[.2em] text-cyan-300">TODAY'S CAPITAL THEME</p>
+              <span className="rounded-full border border-cyan-400/20 bg-cyan-400/[.06] px-2 py-1 text-[9px] text-cyan-200">{market === "CN" ? (hasConfluence ? "价量资金共振" : "资金主线观察") : "行业ETF相对强度"}</span>
+            </div>
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] text-slate-500">{market === "CN" ? "当日净流入领先行业" : "当日涨幅领先板块"}</p>
+                <h2 className="mt-1 truncate text-2xl font-semibold tracking-tight text-white sm:text-3xl">{market === "CN" ? (strongestFlow?.name ?? "资金数据暂缺") : (leaders[0]?.name ?? "行业行情暂缺")}</h2>
+                <p className="mt-2 text-[11px] text-slate-400">{market === "CN"
+                  ? (strongestFlow ? ("主力资金估算净流入 " + amount(strongestFlow.netFlow) + (flowLeaderQuote?.change == null ? "" : " · 行业涨跌 " + percent(flowLeaderQuote.change))) : "当前未取得可用的行业净流入数据")
+                  : (leaders[0] ? ("行业ETF当日涨跌 " + percent(leaders[0].change) + " · 价格表现不代表资金净流入") : "当前未取得可用的美股行业ETF行情")}</p>
+              </div>
+              <div className="rounded-xl border border-white/[.08] bg-black/20 px-4 py-3 text-right">
+                <p className="text-[9px] text-slate-500">{market === "CN" ? "净流入金额" : "当日涨幅"}</p>
+                <p className={"mt-1 font-mono text-xl font-semibold " + (market === "CN" ? signedTone(strongestFlow?.netFlow) : signedTone(leaders[0]?.change))}>{market === "CN" ? amount(strongestFlow?.netFlow) : percent(leaders[0]?.change)}</p>
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/[.08] pt-3 sm:grid-cols-3">
+              <div><p className="text-[9px] text-slate-500">{market === "CN" ? "最大净流出" : "当日领跌行业"}</p><p className="mt-1 truncate text-xs font-semibold text-emerald-300">{market === "CN" ? (data?.flows.outflow[0]?.name ?? "—") : (laggards[0]?.name ?? "—")}</p></div>
+              <div><p className="text-[9px] text-slate-500">{market === "CN" ? "行业涨跌共振" : "上涨行业数量"}</p><p className="mt-1 text-xs font-semibold text-slate-200">{market === "CN" ? (hasConfluence ? "已形成" : "待确认") : String(validSectors.filter(item => (item.change ?? 0) > 0).length)}</p></div>
+              <div className="col-span-2 sm:col-span-1"><p className="text-[9px] text-slate-500">行情日期</p><p className="mt-1 font-mono text-xs text-slate-200">{marketDate ?? "—"}</p></div>
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#24334b] bg-[#101a2a] p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2"><div><p className="text-[9px] font-bold tracking-[.2em] text-cyan-500">MARKET BREADTH</p><h2 className="mt-1 text-sm font-semibold text-slate-100">{market === "CN" ? "全市场涨跌分布" : "美股行业上涨 / 下跌分布"}</h2></div><span className="text-[9px] text-slate-600">{market === "CN" ? (data?.cnBreadth?.complete ? "全量返回" : "接口返回口径") : "行业ETF样本"}</span></div>
+            {market === "CN" ? (
+              data?.cnBreadth ? <>
+                <div className="mt-5 flex items-end justify-between gap-3"><div><p className="text-[9px] text-slate-500">上涨家数</p><p className="mt-1 font-mono text-2xl font-semibold text-rose-400">{compact(data.cnBreadth.up)}</p></div><div className="text-right"><p className="text-[9px] text-slate-500">下跌家数</p><p className="mt-1 font-mono text-2xl font-semibold text-emerald-400">{compact(data.cnBreadth.down)}</p></div></div>
+                <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-[#26354a]"><div className="h-full bg-rose-400" style={{width: breadthUpPct + "%"}}/><div className="h-full bg-emerald-400" style={{width: (data.cnBreadth.down / Math.max(1,breadthTotal) * 100) + "%"}}/></div>
+                <div className="mt-2 flex justify-between text-[9px] text-slate-500"><span>平盘 {data.cnBreadth.flat}</span><span>返回 {data.cnBreadth.returned} / {data.cnBreadth.total} 只</span></div>
+              </> : <div className="mt-7 rounded-lg border border-dashed border-[#34435a] p-5 text-center text-[10px] text-slate-500">涨跌家数数据暂不可用</div>
+            ) : (
+              <>
+                <div className="mt-5 flex items-end justify-between gap-3"><div><p className="text-[9px] text-slate-500">上涨板块</p><p className="mt-1 font-mono text-2xl font-semibold text-rose-400">{validSectors.filter(item => (item.change ?? 0) > 0).length}</p></div><div className="text-right"><p className="text-[9px] text-slate-500">下跌板块</p><p className="mt-1 font-mono text-2xl font-semibold text-emerald-400">{validSectors.filter(item => (item.change ?? 0) < 0).length}</p></div></div>
+                <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-[#26354a]"><div className="h-full bg-rose-400" style={{width: (validSectors.filter(item => (item.change ?? 0) > 0).length / Math.max(1,validSectors.length) * 100) + "%"}}/><div className="h-full bg-emerald-400" style={{width: (validSectors.filter(item => (item.change ?? 0) < 0).length / Math.max(1,validSectors.length) * 100) + "%"}}/></div>
+                <p className="mt-2 text-[9px] text-slate-500">按 11 个行业 ETF 的当日涨跌幅统计</p>
+              </>
+            )}
+          </div>
+        </section>
 
         <section className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(360px,1fr)]">
           <Panel eyebrow="SECTOR HEATMAP" title={market === "CN" ? "16 个一级行业涨跌热力图" : "美股 11 大行业板块热力图"}
