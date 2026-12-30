@@ -13,7 +13,7 @@ const YAHOO_HEADERS = {
   "Accept": "application/json",
 };
 
-const CORE_SW1 = [
+const CORE_INDUSTRIES = [
   "电子", "计算机", "通信", "传媒", "电力设备", "机械设备", "汽车", "有色金属",
   "医药生物", "食品饮料", "银行", "非银金融", "基础化工", "石油石化", "国防军工", "房地产",
 ];
@@ -141,7 +141,7 @@ async function fetchCnIndex(item: typeof CN_INDICES[number]): Promise<IndexQuote
   }
 }
 
-async function fetchSw1Industries() {
+async function fetchIndustryBoards() {
   const fields = "f2,f3,f6,f12,f14,f62,f184,f104,f105,f124";
   const url = "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=100&po=1&np=1&ut=bd1d9ddb04089700cf9c27f6f7426281&fltt=2&invt=2&fid=f3&fs=m:90+t:2+f:!50&fields=" + fields;
   const payload = await fetchEastmoneyJson(url, 9000);
@@ -160,7 +160,7 @@ async function fetchSw1Industries() {
     source: "东方财富行业板块行情及主力资金估算",
   })).filter((item: IndustryQuote) => item.code && item.name);
 
-  const selected = CORE_SW1.map(name => all.find(item => item.name === name) ?? {
+  const selected = CORE_INDUSTRIES.map(name => all.find(item => item.name === name) ?? {
     code: "",
     name,
     price: null,
@@ -391,7 +391,7 @@ async function mapLimit<T, R>(items: T[], limit: number, worker: (item: T) => Pr
 export async function GET() {
   const requestedAt = new Date().toISOString();
   const [industryResult, cnIndices, cnBreadth, cnStyle, northbound, usData] = await Promise.all([
-    fetchSw1Industries().catch(() => null),
+    fetchIndustryBoards().catch(() => null),
     mapLimit(CN_INDICES, 4, fetchCnIndex),
     fetchCnBreadth(),
     mapLimit(CN_STYLE, 4, fetchCnStyle),
@@ -438,7 +438,7 @@ export async function GET() {
     cnTurnover: indexTurnover > 0 ? indexTurnover : null,
     cnBreadth,
     cnIndustryBreadth: { up: upIndustries, down: downIndustries, total: allIndustryQuotes.length },
-    industries: industryResult?.industries ?? CORE_SW1.map(name => ({
+    industries: industryResult?.industries ?? CORE_INDUSTRIES.map(name => ({
       code: "", name, price: null, change: null, turnover: null, netFlow: null,
       netRatio: null, advancing: null, declining: null, asOf: null,
       source: "东方财富·申万一级行业行情及主力资金估算",
