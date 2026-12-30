@@ -17,6 +17,7 @@ on:
       - "components/WealthAnalytics.tsx"
       - "components/WealthDataQuality.tsx"
       - "components/WealthAutomationStatus.tsx"
+      - "components/MarketRotation.tsx"
       - "docs/wealth-core-setup.md"
       - "components/MyHoldings.tsx"
       - "lib/supabase.ts"
