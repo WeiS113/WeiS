@@ -547,7 +547,7 @@ export default function MarketRotation() {
           <section className="grid gap-3 sm:grid-cols-3">
             <MetricCard label="沪深两市成交额" value={data?.cnTurnover == null ? "—" : compact(data.cnTurnover) + " 亿"} detail="上证 + 深证指数成交额" accent="cyan"/>
             <MetricCard label="全市场涨跌家数" value={data?.cnBreadth ? compact(data.cnBreadth.up) + " / " + compact(data.cnBreadth.down) : "—"} detail={data?.cnBreadth ? "上涨 / 下跌 · 平盘 " + data.cnBreadth.flat + (data.cnBreadth.complete ? "" : " · 抽样返回") : "涨跌家数接口暂不可用"} accent="rose"/>
-            <MetricCard label="申万一级行业宽度" value={data ? data.cnIndustryBreadth.up + " 涨 / " + data.cnIndustryBreadth.down + " 跌" : "—"} detail="16 个监控行业的涨跌分布" accent="emerald"/>
+            <MetricCard label="行业板块宽度" value={data ? data.cnIndustryBreadth.up + " 涨 / " + data.cnIndustryBreadth.down + " 跌" : "—"} detail="核心监控行业板块的涨跌分布" accent="emerald"/>
           </section>
         ) : (
           <section className="grid gap-3 sm:grid-cols-3">
@@ -601,8 +601,8 @@ export default function MarketRotation() {
         </section>
 
         <section className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(360px,1fr)]">
-          <Panel eyebrow="SECTOR HEATMAP" title={market === "CN" ? "16 个一级行业涨跌热力图" : "美股 11 大行业板块热力图"}
-            subtitle={market === "CN" ? "申万一级行业监控池 · 涨红跌绿 · 颜色深浅表示当日涨跌幅强度。点击行业卡片查看详细数据。" : "以美股行业 ETF 作为板块代理 · 红涨绿跌 · 颜色深浅表示当日涨跌幅强度。"}
+          <Panel eyebrow="SECTOR HEATMAP" title={market === "CN" ? "16 个核心行业涨跌热力图" : "美股 11 大行业板块热力图"}
+            subtitle={market === "CN" ? "东方财富行业板块监控池 · 涨红跌绿 · 颜色深浅表示当日涨跌幅强度。点击行业卡片查看详细数据。" : "以美股行业 ETF 作为板块代理 · 红涨绿跌 · 颜色深浅表示当日涨跌幅强度。"}
             action={<div className="flex items-center gap-1.5 text-[9px] text-slate-500"><span className="h-2 w-2 rounded-sm bg-rose-500"/>上涨<span className="ml-2 h-2 w-2 rounded-sm bg-emerald-500"/>下跌<span className="ml-2 h-2 w-2 rounded-sm bg-slate-600"/>缺失</div>}>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <div className="relative min-w-[140px] flex-1">
@@ -736,8 +736,8 @@ export default function MarketRotation() {
             <span className="font-semibold tracking-[.16em] text-slate-400">DATA SOURCES & METHODOLOGY</span>
             <span>接口请求时间：{data?.requestedAt ? dateTime(data.requestedAt) : "—"}</span>
           </div>
-          <p className="mt-2">A股：{data?.sources.cn ?? "东方财富公开行情接口"}。行业主力资金为数据供应商估算口径，不等同于交易所逐笔资金统计；申万一级行业为监控分类。</p>
-          <p>美股：{data?.sources.us ?? "Yahoo Finance Chart API"}。行业板块采用行业 ETF 作为代理，并非全市场成分股加权指数；非美股交易时段展示最近可用交易日。</p>
+          <p className="mt-2">A股：{data?.sources.cn ?? "东方财富公开行情接口"}。指数、行业板块及ETF快照在交易时段按约15秒轮询；行业主力资金为数据供应商估算口径，不等同于交易所逐笔资金统计。</p>
+          <p>美股：{data?.sources.us ?? "Yahoo Finance Chart API"}。行业板块采用行业 ETF 作为代理，并非全市场成分股加权指数；美股日期按美东交易日计算，休市时展示最近可用交易日。</p>
           <p>北向资金：{data?.sources.northbound ?? "第三方北向成交额历史汇总"}。沪深港通自 2024 年 8 月 19 日起调整信息披露机制，实时买入 / 卖出金额及净买入额不再公开披露；成交总额不得解读为净流入。</p>
           <p className="mt-2 text-slate-700">行情接口可能存在延迟、限流或临时不可用。页面按数据源返回情况显示；缺失值以“—”呈现，不使用静态演示数据冒充实时行情。</p>
         </footer>
