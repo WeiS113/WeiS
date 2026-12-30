@@ -417,7 +417,7 @@ export async function GET() {
     ?? new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
   const usMarketDate = datePart(usQuoteTime);
   const cnToday = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  const cnFresh = (value: string | null) => Boolean(value && value.slice(0, 10) === cnToday && Date.now() - new Date(value).getTime() < 120000);
+  const cnFresh = (value: string | null | undefined) => Boolean(value && value.slice(0, 10) === cnToday && Date.now() - new Date(value).getTime() < 120000);
   const validCnIndices = cnIndices.filter(item => item.price !== null);
   const validCnIndustries = (industryResult?.industries ?? []).filter(item => item.change !== null);
   const cnRealtime = validCnIndices.length === cnIndices.length && validCnIndices.every(item => cnFresh(item.time))
