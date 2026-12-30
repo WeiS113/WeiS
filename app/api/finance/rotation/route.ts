@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 30;
+export const revalidate = 0;
 
 const EASTMONEY_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
@@ -212,62 +212,100 @@ async function fetchCnBreadth() {
 
 async function fetchCnStyle(item: typeof CN_STYLE[number]): Promise<IndexQuote> {
   try {
-    const url = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + item.secid
+    const snapshotUrl = "https://push2.eastmoney.com/api/qt/stock/get?secid=" + item.secid
+      + "&fltt=2&fields=f43,f57,f58,f86,f170";
+    const klineUrl = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + item.secid
       + "&klt=101&fqt=1&lmt=35&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65";
-    const payload = await fetchEastmoneyJson(url, 7000);
-    const klines: string[] = Array.isArray(payload?.data?.klines) ? payload.data.klines : [];
+    const [snapshotPayload, klinePayload] = await Promise.all([
+      fetchEastmoneyJson(snapshotUrl, 6500),
+      fetchEastmoneyJson(klineUrl, 7000),
+    ]);
+    const snapshot = snapshotPayload?.data;
+    if (snapshot?.f57 && String(snapshot.f57) !== item.code) throw new Error("ETF代码校验失败");
+    const klines: string[] = Array.isArray(klinePayload?.data?.klines) ? klinePayload.data.klines : [];
     const closes = klines.map(line => finite(String(line).split(",")[2])).filter((n): n is number => n !== null && n > 0);
-    const last = closes.at(-1) ?? null;
     const pctFrom = (days: number) => closes.length > days && closes[closes.length - 1 - days] > 0
       ? (closes.at(-1)! / closes[closes.length - 1 - days] - 1) * 100 : null;
+    const livePrice = finite(snapshot?.f43);
+    const liveChange = finite(snapshot?.f170);
+    const quoteTime = epochIso(snapshot?.f86);
+    const price = livePrice ?? closes.at(-1) ?? null;
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+    const isToday = Boolean(quoteTime && quoteTime.slice(0, 10) === today);
     return {
-      code: item.code, name: item.name, price: last,
-      change: pctFrom(1), change5d: pctFrom(5), change20d: pctFrom(20),
-      asOf: klines.at(-1)?.split(",")[0] ?? null,
-      marketState: item.style,
-      source: "东方财富ETF日K",
+      code: item.code,
+      name: item.name,
+      price,
+      change: liveChange ?? pctFrom(1),
+      change5d: pctFrom(5),
+      change20d: pctFrom(20),
+      asOf: quoteTime ?? klines.at(-1)?.split(",")[0] ?? null,
+      marketState: isToday ? "当日行情" : "最近交易日收盘",
+      source: "东方财富实时ETF快照 + ETF日K历史序列",
     };
   } catch {
-    return { code: item.code, name: item.name, price: null, change: null, change5d: null, change20d: null, asOf: null, marketState: item.style, source: "东方财富ETF日K", error: "暂不可用" };
+    return { code: item.code, name: item.name, price: null, change: null, change5d: null, change20d: null, asOf: null, marketState: "行情缺失", source: "东方财富实时ETF快照", error: "暂不可用" };
   }
 }
-
 async function fetchYahooChart(item: { symbol: string; name: string }): Promise<IndexQuote> {
   try {
-    const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(item.symbol)
-      + "?range=2mo&interval=1d&includePrePost=false";
-    const response = await fetch(url, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-      headers: YAHOO_HEADERS,
-    });
-    if (!response.ok) throw new Error("Yahoo Finance HTTP " + response.status);
-    const payload = await response.json();
-    const result = payload?.chart?.result?.[0];
-    if (payload?.chart?.error || !result?.meta) throw new Error("Yahoo Finance 无有效报价");
+    const base = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(item.symbol);
+    const [intradayResponse, dailyResponse] = await Promise.all([
+      fetch(base + "?range=1d&interval=1m&includePrePost=true", {
+        cache: "no-store", signal: AbortSignal.timeout(8000), headers: YAHOO_HEADERS,
+      }),
+      fetch(base + "?range=3mo&interval=1d&includePrePost=false", {
+        cache: "no-store", signal: AbortSignal.timeout(8000), headers: YAHOO_HEADERS,
+      }),
+    ]);
+    if (!intradayResponse.ok && !dailyResponse.ok) throw new Error("Yahoo Finance HTTP error");
+    const [intradayPayload, dailyPayload] = await Promise.all([
+      intradayResponse.ok ? intradayResponse.json() : Promise.resolve(null),
+      dailyResponse.ok ? dailyResponse.json() : Promise.resolve(null),
+    ]);
+    const intraday = intradayPayload?.chart?.result?.[0];
+    const daily = dailyPayload?.chart?.result?.[0];
+    const result = intraday?.meta ? intraday : daily;
+    if (!result?.meta) throw new Error("Yahoo Finance 无有效报价");
     const meta = result.meta;
-    const timestamps: number[] = result.timestamp ?? [];
-    const closes = (result?.indicators?.quote?.[0]?.close ?? [])
+    const timestamps: number[] = intraday?.timestamp ?? daily?.timestamp ?? [];
+    const intradayCloses = (intraday?.indicators?.quote?.[0]?.close ?? [])
       .map(finite).filter((n: number | null): n is number => n !== null && n > 0);
-    const last = finite(meta.regularMarketPrice) ?? closes.at(-1) ?? null;
-    const previous = finite(meta.chartPreviousClose ?? meta.previousClose) ?? closes.at(-2) ?? null;
-    const pctFrom = (days: number) => closes.length > days && closes[closes.length - 1 - days] > 0
-      ? (closes.at(-1)! / closes[closes.length - 1 - days] - 1) * 100 : null;
-    const timestamp = finite(meta.regularMarketTime) ?? timestamps.at(-1) ?? null;
+    const dailyCloses = (daily?.indicators?.quote?.[0]?.close ?? [])
+      .map(finite).filter((n: number | null): n is number => n !== null && n > 0);
+    const livePrice = finite(intraday?.meta?.regularMarketPrice)
+      ?? finite(meta.regularMarketPrice)
+      ?? intradayCloses.at(-1)
+      ?? dailyCloses.at(-1)
+      ?? null;
+    const previous = finite(intraday?.meta?.chartPreviousClose ?? intraday?.meta?.previousClose)
+      ?? finite(meta.chartPreviousClose ?? meta.previousClose)
+      ?? dailyCloses.at(-2)
+      ?? null;
+    const pctFrom = (days: number) => dailyCloses.length > days && dailyCloses[dailyCloses.length - 1 - days] > 0
+      ? (dailyCloses.at(-1)! / dailyCloses[dailyCloses.length - 1 - days] - 1) * 100 : null;
+    const timestamp = finite(intraday?.meta?.regularMarketTime)
+      ?? finite(meta.regularMarketTime)
+      ?? timestamps.at(-1)
+      ?? null;
+    const marketState = typeof (intraday?.meta?.marketState ?? meta.marketState) === "string"
+      ? String(intraday?.meta?.marketState ?? meta.marketState) : null;
     return {
-      symbol: item.symbol, name: item.name, price: last,
-      change: last !== null && previous !== null && previous > 0 ? (last / previous - 1) * 100 : null,
-      change5d: pctFrom(5), change20d: pctFrom(20),
+      symbol: item.symbol,
+      name: item.name,
+      price: livePrice,
+      change: livePrice !== null && previous !== null && previous > 0 ? (livePrice / previous - 1) * 100 : null,
+      change5d: pctFrom(5),
+      change20d: pctFrom(20),
       asOf: epochIso(timestamp),
       currency: typeof meta.currency === "string" ? meta.currency : null,
-      marketState: typeof meta.marketState === "string" ? meta.marketState : null,
-      source: "Yahoo Finance Chart API",
+      marketState,
+      source: "Yahoo Finance 1分钟行情快照 + 日K历史序列",
     };
   } catch {
-    return { symbol: item.symbol, name: item.name, price: null, change: null, change5d: null, change20d: null, asOf: null, source: "Yahoo Finance Chart API", error: "暂不可用" };
+    return { symbol: item.symbol, name: item.name, price: null, change: null, change5d: null, change20d: null, asOf: null, source: "Yahoo Finance 实时行情", error: "暂不可用" };
   }
 }
-
 function stripHtml(value: string) {
   return value.replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
@@ -372,14 +410,31 @@ export async function GET() {
     ...cnIndices.map(item => item.time),
     ...(industryResult?.industries ?? []).map(item => item.asOf),
   ].filter((value): value is string => Boolean(value));
-  const cnMarketDate = quoteDates.map(value => value.slice(0, 10)).sort().at(-1)
+  const latest = (values: (string | null | undefined)[]) => values
+    .filter((value): value is string => Boolean(value))
+    .sort((a, b) => b.localeCompare(a))[0] ?? null;
+  const cnIndexTime = latest(cnIndices.map(item => item.time));
+  const cnIndustryTime = latest((industryResult?.industries ?? []).map(item => item.asOf));
+  const cnQuoteTime = latest([cnIndexTime, cnIndustryTime]);
+  const usQuoteTime = latest(usData.map(item => item.asOf));
+  const cnMarketDate = datePart(cnQuoteTime)
     ?? new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  const usMarketDate = usData.map(item => datePart(item.asOf)).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+  const usMarketDate = datePart(usQuoteTime);
+  const cnToday = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  const cnFresh = (value: string | null) => Boolean(value && value.slice(0, 10) === cnToday && Date.now() - new Date(value).getTime() < 180000);
+  const cnRealtime = cnFresh(cnIndexTime) && cnFresh(cnIndustryTime);
+  const usQuoteFresh = usData.filter(item => item.price !== null).length > 0
+    && usData.filter(item => item.price !== null).every(item => Boolean(item.asOf && Date.now() - new Date(item.asOf).getTime() < 300000));
+  const usRealtime = usQuoteFresh && usData.some(item => item.marketState === "REGULAR");
 
   return NextResponse.json({
     requestedAt,
     cnMarketDate,
     usMarketDate,
+    cnQuoteTime,
+    usQuoteTime,
+    cnRealtime,
+    usRealtime,
     cnIndices,
     cnTurnover: indexTurnover > 0 ? indexTurnover : null,
     cnBreadth,
