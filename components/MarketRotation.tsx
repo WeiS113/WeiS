@@ -547,7 +547,7 @@ export default function MarketRotation() {
           <section className="grid gap-3 sm:grid-cols-3">
             <MetricCard label="沪深两市成交额" value={data?.cnTurnover == null ? "—" : compact(data.cnTurnover) + " 亿"} detail="上证 + 深证指数成交额" accent="cyan"/>
             <MetricCard label="全市场涨跌家数" value={data?.cnBreadth ? compact(data.cnBreadth.up) + " / " + compact(data.cnBreadth.down) : "—"} detail={data?.cnBreadth ? "上涨 / 下跌 · 平盘 " + data.cnBreadth.flat + (data.cnBreadth.complete ? "" : " · 抽样返回") : "涨跌家数接口暂不可用"} accent="rose"/>
-            <MetricCard label="行业板块宽度" value={data ? data.cnIndustryBreadth.up + " 涨 / " + data.cnIndustryBreadth.down + " 跌" : "—"} detail="核心监控行业板块的涨跌分布" accent="emerald"/>
+            <MetricCard label="行业板块宽度" value={data ? data.cnIndustryBreadth.up + " 涨 / " + data.cnIndustryBreadth.down + " 跌" : "—"} detail="东方财富返回的全部行业板块涨跌分布" accent="emerald"/>
           </section>
         ) : (
           <section className="grid gap-3 sm:grid-cols-3">
@@ -601,8 +601,8 @@ export default function MarketRotation() {
         </section>
 
         <section className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(360px,1fr)]">
-          <Panel eyebrow="SECTOR HEATMAP" title={market === "CN" ? "16 个核心行业涨跌热力图" : "美股 11 大行业板块热力图"}
-            subtitle={market === "CN" ? "东方财富行业板块监控池 · 涨红跌绿 · 颜色深浅表示当日涨跌幅强度。点击行业卡片查看详细数据。" : "以美股行业 ETF 作为板块代理 · 红涨绿跌 · 颜色深浅表示当日涨跌幅强度。"}
+          <Panel eyebrow="SECTOR HEATMAP" title={market === "CN" ? "全部东方财富行业板块涨跌热力图" : "美股 11 大行业板块热力图"}
+            subtitle={market === "CN" ? "直接展示东方财富接口返回的行业板块，不再用申万名称做精确匹配过滤 · 涨红跌绿 · 点击查看详细数据。" : "以美股行业 ETF 作为板块代理 · 红涨绿跌 · 颜色深浅表示当日涨跌幅强度。"}
             action={<div className="flex items-center gap-1.5 text-[9px] text-slate-500"><span className="h-2 w-2 rounded-sm bg-rose-500"/>上涨<span className="ml-2 h-2 w-2 rounded-sm bg-emerald-500"/>下跌<span className="ml-2 h-2 w-2 rounded-sm bg-slate-600"/>缺失</div>}>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <div className="relative min-w-[140px] flex-1">
@@ -620,7 +620,7 @@ export default function MarketRotation() {
                   onClick={() => setSelectedIndustry(selectedIndustry === key ? null : key)}/>;
               })}
             </div>
-            {market === "CN" && sortedSectors.filter(item => item.change !== null).length < 16 && <p className="mt-3 text-[10px] text-amber-400">当前有行业行情缺失；灰色卡片不使用模拟值填充。</p>}
+            {market === "CN" && sortedSectors.filter(item => item.change !== null).length < 16 && <p className="mt-3 text-[10px] text-amber-400">部分行业行情字段缺失；灰色卡片不使用模拟值填充。</p>}
             {selected && (
               <div className="mt-4 rounded-xl border border-cyan-500/20 bg-cyan-500/[.045] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
