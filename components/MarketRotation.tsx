@@ -515,7 +515,7 @@ export default function MarketRotation() {
         <section className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(300px,.9fr)]">
           <div className="relative overflow-hidden rounded-2xl border border-cyan-500/20 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,.12),_transparent_45%),linear-gradient(120deg,#102137,#0c1727)] p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[9px] font-bold tracking-[.2em] text-cyan-300">TODAY'S CAPITAL THEME</p>
+              <p className="text-[9px] font-bold tracking-[.2em] text-cyan-300">{market === "CN" ? "TODAY'S CAPITAL THEME" : "TODAY'S SECTOR THEME"}</p>
               <span className="rounded-full border border-cyan-400/20 bg-cyan-400/[.06] px-2 py-1 text-[9px] text-cyan-200">{market === "CN" ? (hasConfluence ? "价量资金共振" : "资金主线观察") : "行业ETF相对强度"}</span>
             </div>
             <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
@@ -565,7 +565,7 @@ export default function MarketRotation() {
                   className="h-9 w-full rounded-lg border border-[#2c3b52] bg-[#091321] px-3 text-[11px] text-slate-200 outline-none placeholder:text-slate-600 focus:border-cyan-500/60"/>
               </div>
               <select value={sortMode} onChange={event => setSortMode(event.target.value as SortMode)} className="h-9 rounded-lg border border-[#2c3b52] bg-[#091321] px-2.5 text-[10px] text-slate-300 outline-none focus:border-cyan-500/60">
-                <option value="change">按涨幅排序</option><option value="flow">按资金强度</option><option value="name">按行业名称</option>
+                <option value="change">按涨幅排序</option>{market === "CN" && <option value="flow">按资金强度</option>}<option value="name">按行业名称</option>
               </select>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
